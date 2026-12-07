@@ -2,12 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_onlyswitch._tcp</string>
-	</array>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Only Switch uses your local network to let OnlyRemote on your iPhone or iPad discover and control this Mac.</string>
 	<key>AppIdentifierPrefix</key>
 	<string>$(AppIdentifierPrefix)</string>
 	<key>CFBundleURLTypes</key>
@@ -28,6 +22,14 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Only Switch needs system audio access to mute and set the volume of individual apps</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_onlyswitch._tcp</string>
+	</array>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Dock Preview requires Accessibility and Screen Recording permissions.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>GetWallpaperImageIntent</string>
@@ -36,8 +38,6 @@
 		<string>SelectSwitchIntent</string>
 		<string>SetDarkModeIntent</string>
 	</array>
-	<key>NSAudioCaptureUsageDescription</key>
-	<string>Only Switch needs system audio access to mute and set the volume of individual apps</string>
 	<key>NSUserNotificationsUsageDescription</key>
 	<string>Only Switch requests Notifications usage to show radio status</string>
 	<key>SUEnableAutomaticChecks</key>
@@ -45,6 +45,28 @@
 	<key>SUFeedURL</key>
 	<string>https://jacklandrin.github.io/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>hql7fAvuY+aT7OQzq73IMe0gK0QTwiTm2ftPlhq212s=</string>
+	<string>Ll+N1OnVoDSSIkTK9xTfwNyqFt2Z9J56zS/U1W7f2B4=</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Aphrodite Mini App</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.onlyswitch.aphrodite-mini-app</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>aphrodite</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>application/vnd.onlyswitch.aphrodite-mini-app+json</string>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

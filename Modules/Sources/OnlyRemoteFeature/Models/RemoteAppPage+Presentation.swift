@@ -1,0 +1,48 @@
+import SwiftUI
+
+extension RemoteAppPage {
+    var title: LocalizedStringKey {
+        switch self {
+        case .controls: "Controls"
+        case .trackpad: "Trackpad"
+        case .systemMonitor: "System Monitor"
+        case .soundMixer: "Sound Mixer"
+        case .brightness: "Brightness"
+        case .screenshots: "Screenshots & Record"
+        case .codexUsage: "Codex Usage"
+        case .claudeUsage: "Claude Usage"
+        case .aphrodite: "Aphrodite"
+        }
+    }
+
+    var tabSymbol: String? {
+        switch self {
+        case .controls: "switch.2"
+        case .trackpad: "rectangle.and.hand.point.up.left"
+        case .systemMonitor: "waveform.path.ecg"
+        case .soundMixer: "slider.horizontal.3"
+        case .brightness: "sun.max"
+        case .screenshots: "photo.on.rectangle.angled"
+        case .aphrodite: "sparkles.rectangle.stack"
+        case .codexUsage, .claudeUsage: nil
+        }
+    }
+
+    /// Template brand logo from the asset catalog, used when the page has no SF Symbol.
+    var tabImageName: String? {
+        switch self {
+        case .codexUsage: RemoteCodexUsagePresentation.tabImageName
+        case .claudeUsage: RemoteClaudeUsagePresentation.tabImageName
+        case .controls, .trackpad, .systemMonitor, .soundMixer, .brightness, .screenshots, .aphrodite: nil
+        }
+    }
+
+    var requiresPlus: Bool {
+        switch self {
+        case .soundMixer, .brightness, .screenshots, .aphrodite: true
+        case .controls, .trackpad, .systemMonitor, .codexUsage, .claudeUsage: false
+        }
+    }
+
+    var isAlwaysVisible: Bool { self == .controls }
+}
