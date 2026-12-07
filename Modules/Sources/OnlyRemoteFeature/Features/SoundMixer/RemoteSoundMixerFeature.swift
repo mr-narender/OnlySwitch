@@ -9,6 +9,7 @@ struct RemoteSoundMixerFeature {
         var selectedMacID: UUID?
         var connectionState: DashboardFeature.ConnectionState = .idle
         var isVisible = false
+        /// OnlyRemote Plus lets the user change things; without it the tab still shows the Mac's state.
         var isEntitled = false
         /// A subscription request was sent and not yet withdrawn; snapshots are accepted from this point.
         var isStreamRequested = false
@@ -28,7 +29,7 @@ struct RemoteSoundMixerFeature {
         var activeDrags: Set<String> = []
 
         var shouldStream: Bool {
-            isVisible && isEntitled && selectedMacID != nil && connectionState == .authenticated
+            isVisible && selectedMacID != nil && connectionState == .authenticated
         }
 
         var canSendCommands: Bool { isStreaming && snapshot?.isEnabled == true }
@@ -70,6 +71,20 @@ struct RemoteSoundMixerFeature {
         case outputDeviceToggled(appID: String, deviceID: String)
         case followSystemOutput(appID: String)
         case commandFinished(RemoteProtocolError?)
+        case delegate(Delegate)
+
+        enum Delegate: Equatable { case plusRequired }
+
+        /// Changes the Mac; showing and hiding sections stays free.
+        var needsPlus: Bool {
+            switch self {
+            case .volumeChanged, .muteToggled, .gainChanged, .equalizerReset, .presetSelected,
+                 .outputDeviceToggled, .followSystemOutput:
+                true
+            default:
+                false
+            }
+        }
     }
 
     static let systemKey = "__system__"
@@ -81,14 +96,19 @@ struct RemoteSoundMixerFeature {
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
+            if action.needsPlus, state.isEntitled == false { return .send(.delegate(.plusRequired)) }
             switch action {
+            case .delegate:
+                return .none
+
             case let .visibilityChanged(isVisible):
                 state.isVisible = isVisible
                 return reconcile(&state)
 
             case let .entitlementChanged(isEntitled):
+                // Only unlocks changes; the tab streams either way.
                 state.isEntitled = isEntitled
-                return reconcile(&state)
+                return .none
 
             case .streamingResponse(.success):
                 guard state.isStreamRequested, state.shouldStream else { return .none }
@@ -237,7 +257,7 @@ struct RemoteSoundMixerFeature {
             guard id == state.selectedMacID else { return .none }
             return resetTransientState(&state, connectionState: .revoked)
         case .persistenceRestored, .catalog, .catalogInvalidated, .statusSnapshot, .status, .action,
-             .systemMonitor, .brightness, .screenshots, .aphroditeLibraryChanged:
+             .systemMonitor, .brightness, .trackpad, .screenshots, .aphroditeLibraryChanged:
             return .none
         }
     }

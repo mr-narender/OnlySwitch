@@ -19,6 +19,8 @@ struct RemoteAppFeatureTests {
         }
         await store.receive(.plusAccess(.entitlementUpdated(.active(expirationDate: nil)))) {
             $0.plusAccess.entitlement = .active(expirationDate: nil)
+            $0.trackpad.isEntitled = true
+            $0.aphrodite.isEntitled = true
             $0.plusAccess.paywall.entitlement = .active(expirationDate: nil)
             $0.plusAccess.refreshGeneration = 1
         }
@@ -42,6 +44,8 @@ struct RemoteAppFeatureTests {
         }
         await store.receive(.plusAccess(.entitlementUpdated(.active(expirationDate: nil)))) {
             $0.plusAccess.entitlement = .active(expirationDate: nil)
+            $0.trackpad.isEntitled = true
+            $0.aphrodite.isEntitled = true
             $0.plusAccess.paywall.entitlement = .active(expirationDate: nil)
             $0.plusAccess.refreshGeneration = 1
         }
@@ -61,6 +65,8 @@ struct RemoteAppFeatureTests {
         let store = TestStore(initialState: state) { RemoteAppFeature() }
         await store.send(.plusAccess(.entitlementUpdated(.active(expirationDate: nil)))) {
             $0.plusAccess.entitlement = .active(expirationDate: nil)
+            $0.trackpad.isEntitled = true
+            $0.aphrodite.isEntitled = true
             $0.plusAccess.paywall.entitlement = .active(expirationDate: nil)
             $0.plusAccess.paywall.purchasePending = false
             $0.plusAccess.refreshGeneration = 1
@@ -170,7 +176,7 @@ struct RemoteAppFeatureTests {
         await store.receive(.plusAccess(.entitlementResponse(1, .inactive)))
     }
 
-    @Test func soundMixerStreamsOnlyWhileVisibleForegroundedAndEntitled() async {
+    @Test func soundMixerStreamsOnlyWhileVisibleAndForegrounded() async {
         var state = RemoteAppFeature.State(hasCompletedInitialSetup: true, tabConfiguration: .init())
         state.pairedMacs = [studio]
         state.selectedMacID = studio.id
@@ -187,8 +193,8 @@ struct RemoteAppFeatureTests {
 
         await store.send(.pageSelected(.soundMixer))
         await store.receive(.soundMixer(.visibilityChanged(true)))
-        await store.receive(.soundMixer(.entitlementChanged(true)))
         await store.receive(.soundMixer(.streamingResponse(.success(true))))
+        await store.receive(.soundMixer(.entitlementChanged(true)))
         #expect(store.state.soundMixer.isStreaming)
 
         let snapshot = RemoteSoundMixerSnapshot(revision: 1, isEnabled: true, systemVolume: 30, output: nil, apps: [])
@@ -203,7 +209,7 @@ struct RemoteAppFeatureTests {
         #expect(streaming.value == [true, false])
     }
 
-    @Test func brightnessStreamsOnlyWhileVisibleForegroundedAndEntitled() async {
+    @Test func brightnessStreamsOnlyWhileVisibleAndForegrounded() async {
         var state = RemoteAppFeature.State(hasCompletedInitialSetup: true, tabConfiguration: .init())
         state.pairedMacs = [studio]
         state.selectedMacID = studio.id
@@ -220,8 +226,8 @@ struct RemoteAppFeatureTests {
 
         await store.send(.pageSelected(.brightness))
         await store.receive(.brightness(.visibilityChanged(true)))
-        await store.receive(.brightness(.entitlementChanged(true)))
         await store.receive(.brightness(.streamingResponse(.success(true))))
+        await store.receive(.brightness(.entitlementChanged(true)))
         #expect(store.state.brightness.isStreaming)
         #expect(store.state.soundMixer.isVisible == false)
 
@@ -237,6 +243,63 @@ struct RemoteAppFeatureTests {
         await store.finish()
         #expect(store.state.brightness.isStreaming == false)
         #expect(streaming.value == [true, false])
+    }
+
+    @Test func trackpadVisibilityFollowsSelectedPageAndForeground() async {
+        var state = RemoteAppFeature.State(hasCompletedInitialSetup: true, tabConfiguration: .init())
+        state.pairedMacs = [studio]
+        state.selectedMacID = studio.id
+        state.connectedMacIDs = [studio.id]
+        state.trackpad.selectedMacID = studio.id
+        state.trackpad.connectionState = .authenticated
+        let prompts = LockIsolated<[Bool]>([])
+        let store = TestStore(initialState: state) { RemoteAppFeature() } withDependencies: {
+            $0.remoteConnection.requestTrackpadStatus = { prompt in prompts.withValue { $0.append(prompt) } }
+            $0.remoteConnection.sendTrackpad = { _ in }
+            $0.remoteConnection.setForegrounded = { _ in }
+            $0.remoteIdleTimer.setIdleTimerDisabled = { _ in }
+            $0.remoteSubscription.currentEntitlement = { .inactive }
+        }
+        store.exhaustivity = .off
+
+        await store.send(.pageSelected(.trackpad))
+        await store.receive(.trackpad(.visibilityChanged(true)))
+        #expect(store.state.trackpad.isVisible)
+        #expect(store.state.soundMixer.isVisible == false)
+
+        let granted = RemoteTrackpadStatus(accessibilityGranted: true)
+        await store.send(.connectionEvent(.trackpad(studio.id, granted)))
+        await store.receive(.trackpad(.connectionEvent(.trackpad(studio.id, granted))))
+        #expect(store.state.trackpad.canControl)
+
+        await store.send(.scenePhaseChanged(false))
+        await store.receive(.trackpad(.visibilityChanged(false)))
+        #expect(store.state.trackpad.isVisible == false)
+        #expect(store.state.trackpad.status == nil)
+
+        await store.send(.scenePhaseChanged(true))
+        await store.receive(.trackpad(.visibilityChanged(true)))
+
+        await store.send(.pageSelected(.controls))
+        await store.receive(.trackpad(.visibilityChanged(false)))
+        await store.finish()
+        #expect(store.state.trackpad.isVisible == false)
+        #expect(prompts.value == [true, true])
+    }
+
+    @Test func trackpadEventsAreNotForwardedWhileHidden() async {
+        var state = RemoteAppFeature.State(hasCompletedInitialSetup: true, tabConfiguration: .init())
+        state.pairedMacs = [studio]
+        state.selectedMacID = studio.id
+        state.connectedMacIDs = [studio.id]
+        state.trackpad.selectedMacID = studio.id
+        state.trackpad.connectionState = .authenticated
+        let store = TestStore(initialState: state) { RemoteAppFeature() }
+        store.exhaustivity = .off
+
+        await store.send(.connectionEvent(.trackpad(studio.id, .init(accessibilityGranted: true))))
+        await store.finish()
+        #expect(store.state.trackpad.status == nil)
     }
 
     @Test func screenshotsStreamsOnlyWhileVisibleForegroundedAndEntitled() async {
@@ -276,33 +339,39 @@ struct RemoteAppFeatureTests {
         #expect(streaming.value == [true, false])
     }
 
-    @Test func selectingScreenshotsMakesItVisibleAndRefreshesPlus() async {
+    @Test func screenshotsStreamWithoutPlusAndActionsOpenItsPaywall() async {
         var state = RemoteAppFeature.State(hasCompletedInitialSetup: true, tabConfiguration: .init())
         state.pairedMacs = [studio]
         state.selectedMacID = studio.id
         state.connectedMacIDs = [studio.id]
         state.screenshots.selectedMacID = studio.id
         state.screenshots.connectionState = .authenticated
-        // Exhaustive: a non-subscriber never subscribes (the unimplemented stream would report back).
+        let streaming = LockIsolated<[Bool]>([])
         let store = TestStore(initialState: state) { RemoteAppFeature() } withDependencies: {
+            $0.remoteConnection.setScreenshotsStreaming = { enabled in streaming.withValue { $0.append(enabled) } }
             $0.remoteSubscription.currentEntitlement = { .inactive }
         }
-        await store.send(.pageSelected(.screenshots)) { $0.selectedPage = .screenshots }
-        await store.receive(.systemMonitor(.visibilityChanged(false)))
-        await store.receive(.screenshots(.visibilityChanged(true))) { $0.screenshots.isVisible = true }
-        await store.receive(.codexUsage(.visibilityChanged(false)))
-        await store.receive(.claudeUsage(.visibilityChanged(false)))
-        await store.receive(.plusAccess(.refresh)) { $0.plusAccess.refreshGeneration = 1 }
-        await store.receive(.plusAccess(.entitlementResponse(1, .inactive)))
-        #expect(store.state.showsPaywallBackground(for: .screenshots))
-        #expect(store.state.screenshots.isStreamRequested == false)
-        #expect(store.state.screenshots.isStreaming == false)
+        store.exhaustivity = .off
+
+        await store.send(.pageSelected(.screenshots))
+        await store.receive(.screenshots(.visibilityChanged(true)))
+        await store.receive(.screenshots(.streamingResponse(.success(true))))
+        #expect(store.state.screenshots.isStreaming)
+        #expect(streaming.value == [true])
+
+        await store.send(.screenshots(.itemTapped(UUID())))
+        await store.receive(.screenshots(.delegate(.plusRequired)))
+        #expect(store.state.paywall != nil)
+        #expect(store.state.paywallFeature == .screenshots)
+        #expect(store.state.screenshots.selectedItemID == nil)
     }
 
     @Test func entitlementChangesAreForwardedToScreenshots() async {
         let store = TestStore(initialState: RemoteAppFeature.State(hasCompletedInitialSetup: true)) { RemoteAppFeature() }
         await store.send(.plusAccess(.entitlementUpdated(.active(expirationDate: nil)))) {
             $0.plusAccess.entitlement = .active(expirationDate: nil)
+            $0.trackpad.isEntitled = true
+            $0.aphrodite.isEntitled = true
             $0.plusAccess.paywall.entitlement = .active(expirationDate: nil)
             $0.plusAccess.refreshGeneration = 1
         }
@@ -312,6 +381,8 @@ struct RemoteAppFeatureTests {
 
         await store.send(.plusAccess(.entitlementUpdated(.inactive))) {
             $0.plusAccess.entitlement = .inactive
+            $0.trackpad.isEntitled = false
+            $0.aphrodite.isEntitled = false
             $0.plusAccess.paywall.entitlement = .inactive
             $0.plusAccess.refreshGeneration = 2
         }
@@ -556,16 +627,23 @@ struct RemoteAppFeatureTests {
         #expect(store.state.screenshots.connectionState == .connecting)
     }
 
-    @Test func paywallBackgroundShowsOnlyForPlusPagesWithoutAccess() {
-        var state = RemoteAppFeature.State(hasCompletedInitialSetup: true)
-        state.plusAccess.entitlement = .inactive
-        #expect(state.showsPaywallBackground(for: .brightness))
-        #expect(state.showsPaywallBackground(for: .screenshots))
-        #expect(state.showsPaywallBackground(for: .soundMixer))
-        #expect(state.showsPaywallBackground(for: .controls) == false)
-        state.plusAccess.entitlement = .active(expirationDate: nil)
-        #expect(state.showsPaywallBackground(for: .brightness) == false)
-        #expect(state.showsPaywallBackground(for: .screenshots) == false)
+    @Test(arguments: [RemotePlusFeature.soundMixer, .brightness, .screenshots, .aphrodite])
+    func plusRequiredOpensThatFeaturesPaywall(feature: RemotePlusFeature) async {
+        let action: RemoteAppFeature.Action = switch feature {
+        case .soundMixer: .soundMixer(.delegate(.plusRequired))
+        case .brightness: .brightness(.delegate(.plusRequired))
+        case .screenshots: .screenshots(.delegate(.plusRequired))
+        default: .aphrodite(.delegate(.plusRequired))
+        }
+        let store = TestStore(initialState: RemoteAppFeature.State(hasCompletedInitialSetup: true)) {
+            RemoteAppFeature()
+        }
+        await store.send(action) {
+            $0.paywallFeature = feature
+            $0.paywall = .init()
+        }
+        // Slider drags ask on every step; the open sheet stays as it is.
+        await store.send(.membershipTapped)
     }
 
     @Test func pageSelectionSynchronizesMonitorVisibilityWithSwipeablePages() async {
@@ -591,6 +669,7 @@ struct RemoteAppFeatureTests {
         }
         await store.send(.pageSelected(.controls)) {
             $0.selectedPage = .controls
+            $0.pageTransitionDirection = .backward
         }
         await store.receive(.systemMonitor(.visibilityChanged(false))) {
             $0.systemMonitor.isVisible = false
@@ -965,6 +1044,8 @@ struct RemoteAppFeatureTests {
         state.soundMixer.connectionState = connectionState
         state.brightness.selectedMacID = id
         state.brightness.connectionState = connectionState
+        state.trackpad.selectedMacID = id
+        state.trackpad.connectionState = connectionState
     }
 
     /// The per-Mac context every selection sends to the usage, Aphrodite and Screenshots children.
@@ -2640,7 +2721,10 @@ struct RemoteAppTabConfigurationTests {
             $0.tabConfiguration = expected
             $0.path[id: id] = .globalSettings(.init(tabConfiguration: expected))
         }
-        await store.receive(.pageSelected(.controls)) { $0.selectedPage = .controls }
+        await store.receive(.pageSelected(.controls)) {
+            $0.selectedPage = .controls
+            $0.pageTransitionDirection = .backward
+        }
         if page == .systemMonitor {
             await store.receive(.systemMonitor(.visibilityChanged(false))) {
                 $0.systemMonitor.isVisible = false
@@ -2686,7 +2770,10 @@ struct RemoteAppTabConfigurationTests {
             $0.tabConfiguration = expected
             $0.path[id: id] = .globalSettings(.init(tabConfiguration: expected))
         }
-        await store.receive(.pageSelected(.controls)) { $0.selectedPage = .controls }
+        await store.receive(.pageSelected(.controls)) {
+            $0.selectedPage = .controls
+            $0.pageTransitionDirection = .backward
+        }
         await store.receive(.systemMonitor(.visibilityChanged(false)))
         await store.receive(.codexUsage(.visibilityChanged(false)))
         await store.receive(.claudeUsage(.visibilityChanged(false)))

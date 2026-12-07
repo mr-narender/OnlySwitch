@@ -3,6 +3,7 @@ import Foundation
 
 enum RemoteAppPage: Hashable, Sendable, CaseIterable {
     case controls
+    case trackpad
     case systemMonitor
     case soundMixer
     case brightness
@@ -21,11 +22,21 @@ struct RemoteAppFeature {
         @Presents var controlsConfiguration: SettingsFeature.State?
         @Presents var monitorConfiguration: RemoteSystemMonitorConfigurationFeature.State?
         @Presents var paywall: RemotePaywallFeature.State?
+        /// What the presented paywall describes.
+        var paywallFeature: RemotePlusFeature = .all
         var pairedMacs: IdentifiedArrayOf<PairedMac> = []
         var selectedMacID: UUID?
         var dashboard = DashboardFeature.State()
         var selectedPage: RemoteAppPage = .controls
+        /// Whether the right-edge page tab bar is currently slid into view.
+        var isPageTabBarRevealed = false
+        /// Whether an iPad pointer is over the tab bar or its edge strip; the bar stays open while it is.
+        var isPointerOverPageTabBar = false
+        /// Direction of the latest page change; drives the vertical page transition.
+        var pageTransitionDirection: RemotePageTransitionDirection = .forward
+        @Shared(.appStorage("onlyremoteDidShowRightTabBarHint")) var didShowRightTabBarHint = false
         var tabConfiguration: RemoteTabConfiguration
+        var trackpad = RemoteTrackpadFeature.State()
         var systemMonitor = RemoteSystemMonitorFeature.State()
         var soundMixer = RemoteSoundMixerFeature.State()
         var brightness = RemoteBrightnessFeature.State()
@@ -52,8 +63,9 @@ struct RemoteAppFeature {
         var isPersisting = false
         var rootIssue: RootIssue?
 
-        func showsPaywallBackground(for page: RemoteAppPage) -> Bool {
-            page.requiresPlus && plusAccess.canAccess == false
+        /// Shows the one-time "tabs moved to the right" hint until the bar is revealed or the hint is dismissed.
+        var showsPageTabBarHint: Bool {
+            didShowRightTabBarHint == false && isPageTabBarRevealed == false && hasCompletedInitialSetup
         }
 
         init(
@@ -138,8 +150,16 @@ struct RemoteAppFeature {
         case scenePhaseChanged(Bool)
         case lifecycleResponse(UInt64)
         case pageSelected(RemoteAppPage)
+        case pageTabBarRevealChanged(Bool)
+        case pageTabBarItemTapped(RemoteAppPage)
+        case pageTabBarScrubBegan
+        case pageTabBarScrubEnded
+        case pageTabBarEdgeHovered
+        case pageTabBarPointerHoverChanged(Bool)
+        case pageTabBarHintDismissed
         case membershipTapped
         case dashboard(DashboardFeature.Action)
+        case trackpad(RemoteTrackpadFeature.Action)
         case systemMonitor(RemoteSystemMonitorFeature.Action)
         case soundMixer(RemoteSoundMixerFeature.Action)
         case brightness(RemoteBrightnessFeature.Action)
@@ -164,7 +184,8 @@ struct RemoteAppFeature {
     @Dependency(\.remoteConnection) var connection
     @Dependency(\.remotePersistence) var persistence
     @Dependency(\.remoteIdleTimer) var idleTimer
-    enum CancelID { case load, lifecycle, connectionEvents, metadataRefresh }
+    @Dependency(\.continuousClock) var clock
+    enum CancelID { case load, lifecycle, connectionEvents, metadataRefresh, pageTabBarAutoHide }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -177,6 +198,7 @@ struct RemoteAppFeature {
     @ReducerBuilder<State, Action>
     private var core: some ReducerOf<Self> {
         Scope(state: \.dashboard, action: \.dashboard) { DashboardFeature() }
+        Scope(state: \.trackpad, action: \.trackpad) { RemoteTrackpadFeature() }
         Scope(state: \.systemMonitor, action: \.systemMonitor) { RemoteSystemMonitorFeature() }
         Scope(state: \.soundMixer, action: \.soundMixer) { RemoteSoundMixerFeature() }
         Scope(state: \.brightness, action: \.brightness) { RemoteBrightnessFeature() }
@@ -250,6 +272,30 @@ struct RemoteAppFeature {
             case let .pageSelected(page):
                 return reducePageSelected(&state, page: page)
 
+            case let .pageTabBarRevealChanged(isRevealed):
+                reducePageTabBarRevealChanged(&state, isRevealed: isRevealed)
+                return .cancel(id: CancelID.pageTabBarAutoHide)
+
+            case let .pageTabBarItemTapped(page):
+                // The bar stays open after a tap; a tap also cancels a pending post-scrub auto-hide.
+                return .merge(.cancel(id: CancelID.pageTabBarAutoHide), reducePageSelected(&state, page: page))
+
+            case .pageTabBarScrubBegan:
+                return .cancel(id: CancelID.pageTabBarAutoHide)
+
+            case .pageTabBarEdgeHovered:
+                return reducePageTabBarEdgeHovered(&state)
+
+            case let .pageTabBarPointerHoverChanged(isHovering):
+                return reducePageTabBarPointerHoverChanged(&state, isHovering: isHovering)
+
+            case .pageTabBarScrubEnded:
+                return reducePageTabBarScrubEnded(&state)
+
+            case .pageTabBarHintDismissed:
+                state.$didShowRightTabBarHint.withLock { $0 = true }
+                return .none
+
             case let .paywall(.presented(.restoreResponse(.success(entitlement)))),
                  let .paywall(.presented(.purchaseResponse(.success(.purchased(entitlement))))):
                 return .send(.plusAccess(.entitlementUpdated(entitlement)))
@@ -259,8 +305,7 @@ struct RemoteAppFeature {
                 return reducePlusAccessEntitlementChanged(&state)
 
             case .membershipTapped:
-                state.paywall = .init()
-                return .none
+                return presentPaywall(.all, state: &state)
 
             case .dashboard(.delegate(.openSettings)):
                 return .send(.controlsConfigurationButtonTapped)
@@ -287,8 +332,7 @@ struct RemoteAppFeature {
                 return paired(mac, state: &state)
 
             case .requiredGlobalSettings(.delegate(.openMembership)):
-                state.paywall = .init()
-                return .none
+                return presentPaywall(.all, state: &state)
 
             case let .requiredGlobalSettings(.keepScreenAwakeToggled(isEnabled)):
                 state.isKeepingScreenAwake = isEnabled
@@ -302,8 +346,7 @@ struct RemoteAppFeature {
                 return paired(mac, state: &state)
 
             case .path(.element(_, action: .globalSettings(.delegate(.openMembership)))):
-                state.paywall = .init()
-                return .none
+                return presentPaywall(.all, state: &state)
 
             case let .path(.element(_, action: .globalSettings(.keepScreenAwakeToggled(isEnabled)))):
                 state.isKeepingScreenAwake = isEnabled
@@ -361,7 +404,16 @@ struct RemoteAppFeature {
                 state.systemMonitor.layout = layout
                 return .none
 
-            case .dashboard, .systemMonitor, .soundMixer, .brightness, .screenshots, .codexUsage, .claudeUsage, .aphrodite, .plusAccess, .requiredGlobalSettings,
+            case .soundMixer(.delegate(.plusRequired)):
+                return presentPaywall(.soundMixer, state: &state)
+            case .brightness(.delegate(.plusRequired)):
+                return presentPaywall(.brightness, state: &state)
+            case .screenshots(.delegate(.plusRequired)):
+                return presentPaywall(.screenshots, state: &state)
+            case .aphrodite(.delegate(.plusRequired)):
+                return presentPaywall(.aphrodite, state: &state)
+
+            case .dashboard, .trackpad, .systemMonitor, .soundMixer, .brightness, .screenshots, .codexUsage, .claudeUsage, .aphrodite, .plusAccess, .requiredGlobalSettings,
                  .controlsConfiguration, .monitorConfiguration, .paywall, .path:
                 return .none
             }
