@@ -323,7 +323,7 @@ If both OnlySwitch icons disappear after Command-dragging the divider, re-enable
 
 ### Hide notch
 
-Hide notch appears only on the built-in display of M1 Pro/Max MacBook Pro models. It controls the current desktop rather than every workspace. Dynamic wallpapers are supported but take longer to process.
+Hide notch appears only on the built-in display of M1 Pro/Max MacBook Pro models. It draws a black strip behind the menu bar instead of changing your wallpaper, so it works with any wallpaper, including dynamic and video wallpapers, on every Space. Debug builds also show it on displays without a notch.
 
 <p align="center">
   <img alt="Hide notch" src="https://github.com/jacklandrin/OnlySwitch/assets/3782279/efddd8d3-edfe-4497-bea0-5051d27625ca" width="60%" />
@@ -417,8 +417,6 @@ Additional thanks to:
 - AirPods Battery refers to [AirPods Battery Monitor For Mac OS](https://github.com/mohamed-arradi/AirpodsBattery-Monitor-For-Mac).
 - Dynamic-wallpaper processing refers to [this article](https://itnext.io/macos-mojave-dynamic-wallpaper-fd26b0698223) and [wallpapper](https://github.com/mczachurski/wallpapper).
 - [AlertToast](https://github.com/elai950/AlertToast).
-- [AudioStreamer](https://github.com/syedhali/AudioStreamer), modified for live streaming.
-- [AudioSpectrum](https://github.com/potato04/AudioSpectrum), modified for AppKit.
 - [Alamofire](https://github.com/Alamofire/Alamofire).
 - Sounds from [Mixkit](https://mixkit.co) and [Pixabay](https://pixabay.com).
 - [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts).
