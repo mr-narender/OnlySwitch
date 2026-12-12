@@ -65,15 +65,15 @@ extension RemoteAppFeature {
         }
         if foregrounded == false, state.systemMonitor.isVisible {
             effects.append(.send(.systemMonitor(.visibilityChanged(false))))
-        } else if foregrounded, state.selectedPage == .systemMonitor {
+        } else if systemMonitorShouldBeVisible(state) {
             effects.append(.send(.systemMonitor(.visibilityChanged(true))))
         }
         effects.append(trackpadVisibility(state: state))
         effects.append(soundMixerVisibility(state: state))
         effects.append(brightnessVisibility(state: state))
         effects.append(screenshotsVisibility(state: state))
-        effects.append(.send(.codexUsage(.visibilityChanged(foregrounded && state.selectedPage == .codexUsage))))
-        effects.append(.send(.claudeUsage(.visibilityChanged(foregrounded && state.selectedPage == .claudeUsage))))
+        effects.append(.send(.codexUsage(.visibilityChanged(codexUsageShouldBeVisible(state)))))
+        effects.append(.send(.claudeUsage(.visibilityChanged(claudeUsageShouldBeVisible(state)))))
         effects.append(
             .run { [connection] send in
                 await connection.setForegrounded(foregrounded)
@@ -92,14 +92,24 @@ extension RemoteAppFeature {
         state.pageTransitionDirection = .between(state.selectedPage, page, in: state.tabConfiguration.visiblePages)
         state.selectedPage = page
         return .merge(
-            .send(.systemMonitor(.visibilityChanged(page == .systemMonitor && state.isForegrounded))),
+            state.customize.isEditing && page != .customize ? .send(.customize(.doneTapped)) : .none,
+            pageVisibility(state.systemMonitor.isVisible, systemMonitorShouldBeVisible(state)) { .systemMonitor(.visibilityChanged($0)) },
             trackpadVisibility(state: state),
             soundMixerVisibility(state: state),
             brightnessVisibility(state: state),
             screenshotsVisibility(state: state),
-            .send(.codexUsage(.visibilityChanged(page == .codexUsage && state.isForegrounded))), .send(.claudeUsage(.visibilityChanged(page == .claudeUsage && state.isForegrounded))),
-            page.requiresPlus ? .send(.plusAccess(.refresh)) : .none
+            pageVisibility(state.codexUsage.isVisible, codexUsageShouldBeVisible(state)) { .codexUsage(.visibilityChanged($0)) },
+            pageVisibility(state.claudeUsage.isVisible, claudeUsageShouldBeVisible(state)) { .claudeUsage(.visibilityChanged($0)) },
+            page.requiresPlus || (page == .customize && state.customize.containsPlusModules)
+                ? .send(.plusAccess(.refresh)) : .none
         )
+    }
+
+    /// Page changes resend a child's visibility, so its tab re-fetches or re-streams on every show, except
+    /// when the child stays visible across the change (Customize with its modules and the owning tab):
+    /// it is already streaming or has just fetched, so resending would only repeat the Mac request.
+    private func pageVisibility(_ wasVisible: Bool, _ isVisible: Bool, _ action: (Bool) -> Action) -> Effect<Action> {
+        wasVisible && isVisible ? .none : .send(action(isVisible))
     }
 
     func reducePageTabBarRevealChanged(_ state: inout State, isRevealed: Bool) {

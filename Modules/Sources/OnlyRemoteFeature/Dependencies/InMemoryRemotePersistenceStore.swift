@@ -14,6 +14,7 @@ actor InMemoryRemotePersistenceStore {
     var selectedMacID: UUID? { envelope.selectedMacID }
     var layouts: [UUID: MacDashboardLayout] = [:]
     var systemMonitorLayouts: [UUID: MacSystemMonitorLayout] = [:]
+    var customizeLayouts: [UUID: MacCustomizeLayout] = [:]
     var catalogs: [UUID: RemoteCatalogCache] = [:]
     var statuses: [UUID: [RemoteControlStatus]] = [:]
     var aphroditeLibraries: [UUID: AphroditeRemoteLibrarySnapshot] = [:]
@@ -68,6 +69,13 @@ actor InMemoryRemotePersistenceStore {
     func loadSystemMonitorLayout(_ id: UUID) -> MacSystemMonitorLayout? {
         tombstones.contains(id) ? nil : systemMonitorLayouts[id]
     }
+    func setCustomizeLayout(_ value: MacCustomizeLayout) {
+        guard tombstones.contains(value.macID) == false else { return }
+        customizeLayouts[value.macID] = value
+    }
+    func loadCustomizeLayout(_ id: UUID) -> MacCustomizeLayout? {
+        tombstones.contains(id) ? nil : customizeLayouts[id]
+    }
     func loadCatalog(_ id: UUID) -> RemoteCatalogCache? { tombstones.contains(id) ? nil : catalogs[id] }
     func loadStatuses(_ id: UUID) -> [RemoteControlStatus]? { tombstones.contains(id) ? nil : statuses[id] }
     func setCatalog(_ value: RemoteCatalogCache, for id: UUID) {
@@ -89,11 +97,10 @@ actor InMemoryRemotePersistenceStore {
     func mergeStatus(_ value: RemoteControlStatus, for id: UUID) {
         guard tombstones.contains(id) == false else { return }
         var values = statuses[id] ?? []
-        if let existing = values.first(where: { $0.id == value.id }), existing.revision > value.revision {
-            return
-        }
+        let existing = values.first(where: { $0.id == value.id })
+        if let existing, existing.revision > value.revision { return }
         values.removeAll { $0.id == value.id }
-        values.append(value)
+        values.append(value.restoringArtwork(from: existing))
         statuses[id] = values
     }
     func loadAphroditeLibrary(_ id: UUID) -> AphroditeRemoteLibrarySnapshot? {
@@ -111,6 +118,7 @@ actor InMemoryRemotePersistenceStore {
         if envelope.selectedMacID == id { envelope.selectedMacID = nil }
         layouts[id] = nil
         systemMonitorLayouts[id] = nil
+        customizeLayouts[id] = nil
         catalogs[id] = nil
         statuses[id] = nil
         aphroditeLibraries[id] = nil

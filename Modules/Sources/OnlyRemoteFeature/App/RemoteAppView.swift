@@ -138,6 +138,15 @@ struct RemoteAppView: View {
             }
             .modifier(ConfigurationSheetPresentation())
         }
+        .sheet(isPresented: customizeGalleryPresented, onDismiss: { store.send(.customizeGalleryDidDismiss) }) {
+            NavigationStack {
+                RemoteCustomizeGalleryView(
+                    store: store.scope(state: \.customize, action: \.customize),
+                    isEntitled: store.plusAccess.canAccess
+                )
+            }
+            .modifier(ConfigurationSheetPresentation())
+        }
         .sheet(item: $store.scope(state: \.$paywall, action: \.paywall)) { paywallStore in
             RemotePaywallView(store: paywallStore, feature: store.paywallFeature)
         }
@@ -185,6 +194,13 @@ struct RemoteAppView: View {
 
     private var hintTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing))
+    }
+
+    private var customizeGalleryPresented: Binding<Bool> {
+        Binding(
+            get: { store.customize.isGalleryPresented },
+            set: { if !$0 { store.send(.customize(.galleryDismissed)) } }
+        )
     }
 
     private var trackpadSettingsPresented: Binding<Bool> {

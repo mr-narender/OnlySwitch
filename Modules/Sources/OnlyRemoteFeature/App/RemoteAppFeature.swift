@@ -2,6 +2,7 @@ import ComposableArchitecture
 import Foundation
 
 enum RemoteAppPage: Hashable, Sendable, CaseIterable {
+    case customize
     case controls
     case trackpad
     case systemMonitor
@@ -27,6 +28,10 @@ struct RemoteAppFeature {
         var pairedMacs: IdentifiedArrayOf<PairedMac> = []
         var selectedMacID: UUID?
         var dashboard = DashboardFeature.State()
+        var customize = RemoteCustomizeFeature.State()
+        /// Source Mac of a quota paywall waiting for the gallery’s actual dismissal.
+        var pendingCustomizePaywallMacID: UUID?
+        var pendingCustomizeSeed: CustomizeSeed?
         var selectedPage: RemoteAppPage = .controls
         /// Whether the right-edge page tab bar is currently slid into view.
         var isPageTabBarRevealed = false
@@ -35,6 +40,7 @@ struct RemoteAppFeature {
         /// Direction of the latest page change; drives the vertical page transition.
         var pageTransitionDirection: RemotePageTransitionDirection = .forward
         @Shared(.appStorage("onlyremoteDidShowRightTabBarHint")) var didShowRightTabBarHint = false
+        @Shared(.appStorage("onlyremoteDidDismissCustomizeEditingHint")) var didDismissCustomizeEditingHint = false
         var tabConfiguration: RemoteTabConfiguration
         var trackpad = RemoteTrackpadFeature.State()
         var systemMonitor = RemoteSystemMonitorFeature.State()
@@ -66,6 +72,8 @@ struct RemoteAppFeature {
         /// Shows the one-time "tabs moved to the right" hint until the bar is revealed or the hint is dismissed.
         var showsPageTabBarHint: Bool {
             didShowRightTabBarHint == false && isPageTabBarRevealed == false && hasCompletedInitialSetup
+                && showsCustomizeEditingHint == false
+                && (selectedPage != .customize || customize.isEditing == false)
         }
 
         init(
@@ -76,6 +84,7 @@ struct RemoteAppFeature {
             self.hasCompletedInitialSetup = hasCompletedInitialSetup
             self.tabConfiguration = tabConfiguration
             self.persistenceWriterID = persistenceWriterID
+            selectedPage = tabConfiguration.visiblePages.first ?? .controls
             if hasCompletedInitialSetup == false {
                 requiredGlobalSettings = .init(isSetupRequired: true, tabConfiguration: tabConfiguration)
             }
@@ -157,8 +166,11 @@ struct RemoteAppFeature {
         case pageTabBarEdgeHovered
         case pageTabBarPointerHoverChanged(Bool)
         case pageTabBarHintDismissed
+        case customizeEditingHintDismissed
         case membershipTapped
         case dashboard(DashboardFeature.Action)
+        case customize(RemoteCustomizeFeature.Action)
+        case customizeGalleryDidDismiss
         case trackpad(RemoteTrackpadFeature.Action)
         case systemMonitor(RemoteSystemMonitorFeature.Action)
         case soundMixer(RemoteSoundMixerFeature.Action)
@@ -190,14 +202,25 @@ struct RemoteAppFeature {
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             let before = ScreenshotsContext(state)
-            let effect = core.reduce(into: &state, action: action)
-            return .merge(effect, syncScreenshotsContext(from: before, after: action, state: state))
+            state.customize.isEntitled = state.plusAccess.canAccess
+            let effect = deferCustomizeSeed(action, state: &state)
+                ? Effect<Action>.none : core.reduce(into: &state, action: action)
+            state.customize.isEntitled = state.plusAccess.canAccess
+            let seedEffect = releaseCustomizeSeed(&state)
+            refreshCustomizeCatalog(&state)
+            return .merge(
+                effect,
+                seedEffect,
+                syncScreenshotsContext(from: before, after: action, state: state),
+                syncCustomizeSelection(state)
+            )
         }
     }
 
     @ReducerBuilder<State, Action>
     private var core: some ReducerOf<Self> {
         Scope(state: \.dashboard, action: \.dashboard) { DashboardFeature() }
+        Scope(state: \.customize, action: \.customize) { RemoteCustomizeFeature() }
         Scope(state: \.trackpad, action: \.trackpad) { RemoteTrackpadFeature() }
         Scope(state: \.systemMonitor, action: \.systemMonitor) { RemoteSystemMonitorFeature() }
         Scope(state: \.soundMixer, action: \.soundMixer) { RemoteSoundMixerFeature() }
@@ -291,6 +314,10 @@ struct RemoteAppFeature {
 
             case .pageTabBarScrubEnded:
                 return reducePageTabBarScrubEnded(&state)
+
+            case .customizeEditingHintDismissed:
+                state.$didDismissCustomizeEditingHint.withLock { $0 = true }
+                return .none
 
             case .pageTabBarHintDismissed:
                 state.$didShowRightTabBarHint.withLock { $0 = true }
@@ -403,6 +430,12 @@ struct RemoteAppFeature {
                 guard state.selectedMacID == layout.macID else { return .none }
                 state.systemMonitor.layout = layout
                 return .none
+
+            case .customizeGalleryDidDismiss:
+                return reduceCustomizeGalleryDidDismiss(&state)
+
+            case let .customize(action):
+                return reduceCustomize(&state, action: action)
 
             case .soundMixer(.delegate(.plusRequired)):
                 return presentPaywall(.soundMixer, state: &state)

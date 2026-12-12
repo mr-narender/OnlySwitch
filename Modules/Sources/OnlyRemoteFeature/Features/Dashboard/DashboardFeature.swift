@@ -37,6 +37,8 @@ struct DashboardFeature {
         var pendingCatalogRevision: UInt64?
         var hasAcceptedLiveCatalog = false
         var liveStatusControlIDs: Set<RemoteControlID> = []
+        /// Controls placed on the Customize page; their statuses are streamed even when not shown here.
+        var extraSubscriptionControlIDs: Set<RemoteControlID> = []
         @Presents var alert: AlertState<Action.Alert>?
 
         init(
@@ -76,8 +78,18 @@ struct DashboardFeature {
             orderedSelectedIDs.compactMap { descriptors[id: $0] }
         }
 
+        /// Rendering may use a disabled known default before its real catalog descriptor arrives.
+        var displayDescriptors: [RemoteControlDescriptor] {
+            orderedSelectedIDs.compactMap { displayDescriptor(for: $0) }
+        }
+
+        func displayDescriptor(for id: RemoteControlID) -> RemoteControlDescriptor? {
+            descriptors[id: id] ?? RemoteDefaultControls.placeholder(for: id)
+        }
+
         var subscriptionControlIDs: Set<RemoteControlID> {
             Set(visibleDescriptors.map(\.id))
+                .union(extraSubscriptionControlIDs.filter { descriptors[id: $0] != nil })
         }
 
         var actionableControlIDs: Set<RemoteControlID> {
@@ -111,9 +123,11 @@ struct DashboardFeature {
         case subscriptionFailed(String)
         case synchronize(IdentifiedArrayOf<PairedMac>, UUID?, ConnectionState)
         case layoutChanged(MacDashboardLayout)
+        case extraSubscriptionsChanged(Set<RemoteControlID>)
         case macSelected(UUID)
         case connectionEvent(RemoteConnectionEvent)
         case tileTapped(RemoteControlID)
+        case mediaCommandTapped(RemoteControlID, RemoteMediaCommand)
         case actionResponse(RemoteControlID, UUID, Result<RemoteActionResult, RemoteProtocolError>)
         case actionCompleted(RemoteControlID, RemoteActionInvocation, Result<RemoteActionResult, RemoteProtocolError>)
         case menuTapped
@@ -201,12 +215,20 @@ struct DashboardFeature {
                 state.orderedSelectedIDs = orderedIDs(from: layout)
                 return subscribe(state)
 
+            case let .extraSubscriptionsChanged(ids):
+                guard ids != state.extraSubscriptionControlIDs else { return .none }
+                state.extraSubscriptionControlIDs = ids
+                return subscribe(state)
+
             case let .macSelected(id):
                 guard let mac = state.pairedMacs[id: id], id != state.selectedMacID else { return .none }
                 return .send(.delegate(.selectedMac(mac)))
 
             case let .connectionEvent(event):
                 return handleConnectionEvent(event, state: &state)
+
+            case let .mediaCommandTapped(id, command):
+                return startMediaCommand(id, command: command, state: &state)
 
             case let .tileTapped(id):
                 guard state.canTrigger(id), let descriptor = state.descriptors[id: id] else { return .none }
@@ -280,8 +302,11 @@ struct DashboardFeature {
                 await send(.selectedDataLoaded(
                     generation,
                     id,
-                    .success(try await layout, try await catalog, try await statuses ?? [])
+                    .success(try await layout ?? RemoteDefaultControls.dashboard(macID: id),
+                             try await catalog, try await statuses ?? [])
                 ))
+            } catch is CancellationError {
+                return
             } catch {
                 await send(.selectedDataLoaded(generation, id, .failure))
             }
@@ -307,6 +332,7 @@ struct DashboardFeature {
     }
 
     func apply(_ status: RemoteControlStatus, to state: inout State) {
+        let status = status.restoringArtwork(from: state.statuses[status.id]?.value)
         guard status.revision > (state.statuses[status.id]?.value.revision ?? 0) else { return }
         state.actionFailures[status.id] = nil
         state.statuses[status.id] = .init(value: status, isStale: false)
