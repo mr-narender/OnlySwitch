@@ -23,6 +23,7 @@ struct RemoteCustomizeLocalizationTests {
         "Customize Your Controls",
         "Touch and hold the screen to edit your controls. Tap an empty area to finish editing.",
         "Play", "Pause", "Next", "Previous", "Not Playing",
+        "Work", "Rest", "%@, %@ remaining",
     ]
 
     private func catalog() throws -> [String: Any] {
@@ -49,6 +50,36 @@ struct RemoteCustomizeLocalizationTests {
                 #expect(value.components(separatedBy: "%@").count == key.components(separatedBy: "%@").count,
                         "\(key) [\(language)] format specifiers")
             }
+        }
+    }
+
+    /// Titles and messages of `RemoteCodexUsageErrorPresentation` and `RemoteClaudeUsageErrorPresentation`.
+    /// Placed Agent Usage modules show these titles, so every language (including `en`) must be translated.
+    static let agentUsageErrorKeys = [
+        "Mac Disconnected", "Update OnlySwitch", "Sign In Required", "Usage Unavailable",
+        "Invalid Usage Response", "Couldn’t Load Usage",
+        "Connect to the selected Mac to view Codex usage.",
+        "Update OnlySwitch on the selected Mac to use Codex Usage.",
+        "Sign in to Codex on the selected Mac, then try again.",
+        "Codex usage is temporarily unavailable.",
+        "The selected Mac returned an invalid usage response.",
+        "OnlySwitch couldn’t load Codex usage from the selected Mac.",
+        "Connect to the selected Mac to view Claude usage.",
+        "Update OnlySwitch on the selected Mac to use Claude Usage.",
+        "Sign in to Claude Code on the selected Mac, then try again.",
+        "Claude usage is temporarily unavailable.",
+        "OnlySwitch couldn’t load Claude usage from the selected Mac.",
+    ]
+
+    @Test(arguments: RemoteCustomizeLocalizationTests.agentUsageErrorKeys)
+    func agentUsageErrorStringIsTranslatedInEveryLanguage(key: String) throws {
+        let strings = try catalog()
+        let entry = try #require(strings[key] as? [String: Any], "missing key \(key)")
+        let localizations = try #require(entry["localizations"] as? [String: Any], "no localizations for \(key)")
+        for language in Self.languages {
+            let unit = (localizations[language] as? [String: Any])?["stringUnit"] as? [String: Any]
+            #expect(unit?["state"] as? String == "translated", "\(key) [\(language)]")
+            #expect((unit?["value"] as? String ?? "").isEmpty == false, "\(key) [\(language)] empty")
         }
     }
 
