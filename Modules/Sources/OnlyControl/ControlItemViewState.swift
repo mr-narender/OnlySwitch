@@ -10,22 +10,24 @@ import Foundation
 import Switches
 import Defines
 
-public struct ControlItemViewState: Equatable, Hashable, Identifiable {
+public struct ControlItemViewState: Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var title: String
     public var subtitle: String?
+    public var copyableSubtitle: Bool
     public var detail: ControlItemDetail?
     public var weight: Int
     public var unitType: UnitType
     public var status: Bool
     public var iconData: Data
     var controlType: ControlType
-    var opacity: Double = 1
+    public var opacity: Double = 1
 
     public init(
         id: String,
         title: String,
         subtitle: String? = nil,
+        copyableSubtitle: Bool = false,
         detail: ControlItemDetail? = nil,
         iconData: Data,
         controlType: ControlType,
@@ -36,6 +38,7 @@ public struct ControlItemViewState: Equatable, Hashable, Identifiable {
         self.id = id
         self.title = title
         self.subtitle = subtitle
+        self.copyableSubtitle = copyableSubtitle
         self.detail = detail
         self.iconData = iconData
         self.controlType = controlType
