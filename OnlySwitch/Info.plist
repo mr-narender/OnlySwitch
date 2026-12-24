@@ -23,13 +23,13 @@
 		<true/>
 	</dict>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Only Switch needs system audio access to mute and set the volume of individual apps</string>
+	<string>Only Switch uses system audio to control individual app volumes and animate sound waves for Apple Music and Spotify.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_onlyswitch._tcp</string>
 	</array>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Dock Preview requires Accessibility and Screen Recording permissions.</string>
+	<string>OnlySwitch captures windows for Dock previews, menu bar icons and the questions you ask Screen Guide.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>GetWallpaperImageIntent</string>
