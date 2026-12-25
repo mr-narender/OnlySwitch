@@ -24,6 +24,17 @@ public extension UserDefaults {
         public static let dockPreviewEnabled = "dockPreviewEnabledKey"
         //Screen Guide
         public static let screenGuideScope = "screenGuideScopeKey"
+        public static let screenGuideSpeaksReplies = "screenGuideSpeaksRepliesKey"
+        public static let screenGuideSwitchControl = "screenGuideSwitchControlKey"
+        /// Opening and quitting apps by name.
+        public static let screenGuideAppControl = "screenGuideAppControlKey"
+        public static let screenGuideSpeechLocale = "screenGuideSpeechLocaleKey"
+        /// Operating apps; deliberately not exported, because turning it on shows an explanation first.
+        public static let screenGuideAct = "screenGuideActKey"
+        /// Ordinary steps without a confirmation; not exported for the same reason.
+        public static let screenGuideActWithoutConfirming = "screenGuideActWithoutConfirmingKey"
+        /// Which model operates apps. Backed up like the selected model; consent is not, so it is asked for again.
+        public static let screenGuideActModel = "screenGuideActModelKey"
         /// Destinations the user agreed to send screenshots to; deliberately not exported.
         public static let screenGuideConsent = "screenGuideConsentKey"
         //Evolution
@@ -175,7 +186,8 @@ public extension UserDefaults {
         public static let exportableKeys: [String] = [
             menubarIcon, appearanceColumnCount, showAds, hideTopNotch, showDesktopPet, desktopPetClickAction, desktopPetHungerEnabled,
             dockPreviewEnabled,
-            screenGuideScope,
+            screenGuideScope, screenGuideSpeaksReplies, screenGuideSwitchControl, screenGuideAppControl, screenGuideSpeechLocale,
+            screenGuideActModel,
             evolutionIDs,
             WorkDuration, RestDuration, RestAlert, WorkAlert, AllowNotificationAlert, PTimerCycleCount,
             soundWaveEffectDisplay, volume, allowNotificationChangingStation, allowNotificationTrack, radioEnable,
