@@ -38,7 +38,7 @@ struct ScreenGuideActView: View {
         // A run may begin where there is no app to name, by opening one.
         Text(verbatim: store.hasApp ? String(format: text("Screen Guide Act Offer %@"), store.context.appName) : text("Screen Guide Act Offer Any"))
             .font(.subheadline.bold())
-        Text(verbatim: store.goal).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+        if store.messages.count > 1 { messages } else { Text(verbatim: store.goal).lineLimit(4).fixedSize(horizontal: false, vertical: true) }
         caption(ScreenGuideActReport.offerNoteKey(for: store.state))
         HStack {
             Button(text("Screen Guide Plan Decline")) { store.send(.declineTapped) }
@@ -79,7 +79,7 @@ struct ScreenGuideActView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(verbatim: "\(text(record.step.operation.titleKey)): \(ScreenGuideActReport.target(of: record.step))").lineLimit(1)
                 Spacer()
-                Text(text(record.outcome.messageKey)).foregroundStyle(.secondary)
+                Text(text(record.messageKey)).foregroundStyle(.secondary)
             }
             .font(.caption)
             .accessibilityElement(children: .combine)
@@ -107,7 +107,7 @@ struct ScreenGuideActView: View {
             // Opening or quitting an app is not done in the one in front.
             Text(verbatim: [step.operation.isAppStep ? "" : store.context.appName, ScreenGuideVisibleText.line(step.facts.roleDescription), step.facts.link?.host() ?? ""]
                 .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            if let typed = step.operation.text {
+            if let typed = step.shownText {
                 typedText(typed)
                 // Tells that there is more to scroll to, or spaces that cannot be seen.
                 Text(verbatim: String(format: text("Screen Guide Act Characters %d"), typed.count)).font(.caption).foregroundStyle(.secondary)

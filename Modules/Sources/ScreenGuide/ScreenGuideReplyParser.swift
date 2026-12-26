@@ -39,6 +39,9 @@ public enum ScreenGuideReplyParser {
         enum CodingKeys: String, CodingKey {
             case answer, target, actions, act, teach, app
             case startApp = "start_app"
+            case continues = "continue"
+            case memory
+            case memoryIDs = "memory_ids"
         }
 
         let answer: String
@@ -46,6 +49,8 @@ public enum ScreenGuideReplyParser {
         let actions: [Action]
         let act: Bool
         let teach: Bool
+        let continues: Bool
+        let memory: ScreenGuideMemoryRequest?
         let app: App?
         let startApp: String?
 
@@ -57,6 +62,10 @@ public enum ScreenGuideReplyParser {
             actions = ((try? container.decodeIfPresent([Lenient].self, forKey: .actions)) ?? [])?.compactMap(\.action) ?? []
             act = (try? container.decodeIfPresent(Bool.self, forKey: .act)) == true
             teach = (try? container.decodeIfPresent(Bool.self, forKey: .teach)) == true
+            continues = (try? container.decodeIfPresent(Bool.self, forKey: .continues)) == true
+            let kind = ((try? container.decodeIfPresent(String.self, forKey: .memory)) ?? nil).flatMap(ScreenGuideMemoryRequest.Kind.init)
+            let ids = ((try? container.decodeIfPresent([Int].self, forKey: .memoryIDs)) ?? nil) ?? []
+            memory = kind.map { ScreenGuideMemoryRequest(kind: $0, ids: ids) }
             app = try? container.decodeIfPresent(App.self, forKey: .app)
             let name = (try? container.decodeIfPresent(String.self, forKey: .startApp))?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -80,7 +89,7 @@ public enum ScreenGuideReplyParser {
         return ScreenGuideReply(
             answer: answer, target: wire.target?.hint,
             actions: wire.actions.map { ScreenGuideActionProposal(id: $0.id, isOn: $0.on) },
-            offersAct: wire.act, offersTeach: wire.teach, app: wire.app?.request, startApp: wire.startApp
+            offersAct: wire.act, offersTeach: wire.teach, app: wire.app?.request, startApp: wire.startApp, continues: wire.continues, memory: wire.memory
         )
     }
 

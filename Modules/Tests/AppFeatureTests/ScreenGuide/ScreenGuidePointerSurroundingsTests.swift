@@ -96,10 +96,16 @@ struct ScreenGuidePointerSurroundingsTests {
         for operation in [ScreenGuideOperation.click(place, count: 1), .draw([[place]])] {
             #expect(uses(.performing(step(operation))))
             // Confirm and Stop must be clickable.
-            for stage in [ScreenGuideActFeature.Stage.confirming(step(operation), []), .previewing(step(operation)), .handingOver(step(operation), .risky)] {
+            for stage in [ScreenGuideActFeature.Stage.confirming(step(operation), []), .previewing(step(operation)), .handingOver(step(operation), .deletes)] {
                 #expect(!uses(stage))
             }
         }
+        #expect(uses(.performing(step(.page(up: false)))))
+        var instant = ScreenGuideFeature.State()
+        instant.isScrolling = true
+        #expect(!instant.usesPointer)
+        instant.phase = .thinking
+        #expect(instant.usesPointer)
         for stage in [nil, .offered, .looking, .performing(step(.press)), .finished(.userTookOver)] as [ScreenGuideActFeature.Stage?] {
             #expect(!uses(stage))
         }

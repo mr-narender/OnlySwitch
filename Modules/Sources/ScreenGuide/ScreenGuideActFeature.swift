@@ -136,6 +136,14 @@ public struct ScreenGuideActFeature {
         var waitingSince: Stopwatch?
         /// Why the run ends once the call that is under way has returned.
         var pendingEnd: ScreenGuideActEnd?
+        /// The provider and host the latest look was sent to.
+        var destinationID: String?
+        /// The one that was asked the first message.
+        var askedID: String?
+        /// Set where this run takes up one that had ended.
+        var earlier: ScreenGuideActEarlier?
+        /// The Mac was locked, so the next question must not take this run up.
+        var isForgotten = false
 
         public init(context: ScreenGuideContext, goal: String, isUnattended: Bool = false) {
             self.context = context; messages = [goal]; self.isUnattended = isUnattended
@@ -199,6 +207,7 @@ public struct ScreenGuideActFeature {
     @Dependency(\.uuid) var uuid
     @Dependency(\.screenGuideAct) var act
     @Dependency(\.screenGuideApps) var apps
+    @Dependency(\.screenGuideMemory) var memory
     @Dependency(\.screenGuideModel) var model
     @Dependency(\.screenGuideScreen) var screen
     @Dependency(\.screenGuidePreferences) var preferences
@@ -273,7 +282,7 @@ public struct ScreenGuideActFeature {
                 return .none
 
             case let .confirmTapped(id):
-                guard case let .confirming(step, _) = state.stage, state.isCurrent(id, step), state.isArmed, !state.isHolding
+                guard let step = state.confirmedStep, state.isCurrent(id, step), state.isArmed, !state.isHolding
                 else { return .none }
                 ScreenGuideActLog.answered(.button)
                 guard preferences.allowsAct() else { return finish(&state, .notAllowed) }
@@ -353,6 +362,12 @@ extension ScreenGuideActFeature.State {
         case let .confirming(step, _), let .previewing(step), let .handingOver(step, _), let .performing(step): step
         case .offered, .looking, .finished: nil
         }
+    }
+    /// The step that waits for the confirmation, with what the user is told about it.
+    var confirmedStep: ScreenGuideStep? {
+        guard case .confirming(var step, let warnings) = stage else { return nil }
+        step.confirmed = Set(warnings.filter(\.isSerious))
+        return step
     }
     func isCurrent(_ id: ScreenGuideStep.ID, _ step: ScreenGuideStep) -> Bool { step.id == id && id.generation == generation }
     /// Whether the reply to this look is still wanted.

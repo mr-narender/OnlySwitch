@@ -4,7 +4,8 @@ public enum ScreenGuideActBatch {
     public static func continues(
         after operation: ScreenGuideOperation, outcome: ScreenGuideStepOutcome, wasAnswered: Bool
     ) -> Bool {
-        guard wasAnswered else { return false }
+        // It loads or closes something, whatever the field looks like.
+        guard wasAnswered, operation != .submit else { return false }
         return switch outcome {
         case .textMatches, .focused, .changed: true
         // The next stroke set of the same figure.
@@ -12,7 +13,7 @@ public enum ScreenGuideActBatch {
         // A calculator's key never changes itself.
         case .unconfirmed: operation == .press
         case .gone, .windowChanged, .scrolled, .failed, .leftToUser, .notDone: false
-        case .appOpened, .appQuit, .noSuchApp, .deniedApp, .clicked, .notCanvas: false
+        case .appOpened, .appQuit, .noSuchApp, .deniedApp, .clicked, .notCanvas, .notMoved: false
         }
     }
 
@@ -27,7 +28,7 @@ public enum ScreenGuideActBatch {
             guard case .draw = last.operation, case .draw = next.operation else { return false }
             return true
         }
-        guard [.press, .choose].contains(last.operation) else { return true }
+        guard [.press, .choose, .submit].contains(last.operation) else { return true }
         guard last.operation == .press, next.operation == .press, next.facts.role == last.facts.role,
               next.facts.path == last.facts.path else { return false }
         return switch last.facts.role {
@@ -42,6 +43,20 @@ public enum ScreenGuideActBatch {
         step.operation == .press && step.facts.role == "AXButton"
             && ([step.facts.identifier] + step.facts.labels).contains { ["=", "equals"].contains($0.lowercased()) }
             && hasNumberPad(at: step.facts.path, in: observation)
+    }
+
+    /// How many looks without a change end a run. A place that cannot be scrolled is told to the model, which then may try another one.
+    static func maximumUnchanged(after records: [ScreenGuideActRecord]) -> Int {
+        records.last.map { $0.step.operation.isScrolling && [.failed, .notMoved].contains($0.outcome) } == true ? 3 : 2
+    }
+
+    /// The scrolling that has just failed for this control, with nothing else done since.
+    static func failedScrolling(of facts: ScreenGuideElementFacts, in records: [ScreenGuideActRecord]) -> [ScreenGuideOperation] {
+        records.reversed().prefix { [.failed, .notMoved, .notDone].contains($0.outcome) }.filter { record in
+            let other = record.step.facts
+            return record.step.operation.isScrolling && [.failed, .notMoved].contains(record.outcome) && other.role == facts.role
+                && other.name == facts.name && other.path == facts.path && other.frame == facts.frame
+        }.map(\.step.operation)
     }
 
     /// Whether the last three attempts were this very use of the pointer, also in place of a press, or drawings that could not begin.
@@ -69,7 +84,7 @@ public enum ScreenGuideActBatch {
         var result = records
         let reply = records.indices.filter { records[$0].step.generation == generation }
         let isCertain = reply.allSatisfy { index in
-            records[index].outcome == .unconfirmed && [.press, .choose].contains(records[index].step.operation)
+            records[index].outcome == .unconfirmed && [.press, .choose, .submit].contains(records[index].step.operation)
                 && (records[index].wasAnswered || reply.count == 1)
         }
         guard isCertain else { return records }

@@ -127,8 +127,13 @@ actor ScreenGuideActEngine<Backend: ScreenGuideAXBackend> {
         defer {
             if !goesOn, self.observed?.run == run, self.observed?.generation == step.generation { self.observed = nil }
         }
-        guard let entry = used else { return isOver(run) ? .skipped : .stale }
+        guard var entry = used else { return isOver(run) ? .skipped : .stale }
         let walker = Walker(backend: backend, pid: pid)
+        switch await reopened(entry, for: step, run: run, in: observed, walker: walker) {
+        case .notNeeded: break
+        case let .found(item): entry = item
+        case .impossible: return isOver(run) ? .skipped : .handOver(.opensMenu)
+        }
         let onScreen = await windows(pid)
         let surroundings = await environment(pid)
         // Nothing from here to the call can wait. If another app comes to the front meanwhile, the run is stopped.
@@ -138,11 +143,23 @@ actor ScreenGuideActEngine<Backend: ScreenGuideAXBackend> {
         if let block = ScreenGuideActPolicy.block(in: surroundings) { return .refused(block) }
         let mayDelete = step.mayDelete && !ScreenGuideActPolicy.isBrowserOrUnknown(bundleID: surroundings.bundleID)
         switch ScreenGuideActPolicy.verdict(for: step.operation, on: facts, targetPID: pid, mayDelete: mayDelete) {
-        case .allow: break
+        // Something that was not said when the user confirmed it, or when it was let run by itself.
+        case let .allow(warnings): guard step.hasConfirmed(warnings) else { return .stale }
         case let .handOver(reason): return .handOver(reason)
         case let .block(block): return .refused(block)
         }
         guard !isOver(run) else { return .skipped }
+        if step.operation == .press, facts.isDisabledItem {
+            // After another step of the reply, the window is no longer what it was.
+            guard observed.deed == .none else { return .stale }
+            return await clickItem(run: run, step: step, facts: facts, entry: entry, observed: observed)
+        }
+        // Return goes to the field with the cursor. Placing it may put another text into the field, which nobody confirmed.
+        if step.operation == .submit, !facts.isFocused, facts.isFocusSettable {
+            _ = backend.focus(entry.node)
+            guard case let .found(focused, _) = walker.facts(of: entry, in: observed.root), !isOver(run),
+                  ScreenGuideActStepCheck.isUnchanged(step.facts, focused, for: step.operation) else { return isOver(run) ? .skipped : .stale }
+        }
         var timings = ScreenGuideTimings()
         defer { Logger.screenGuide.notice("Act step timings: \(timings.summary, privacy: .public)") }
         let performTime = screenGuideStopwatch(clock)
@@ -151,7 +168,12 @@ actor ScreenGuideActEngine<Backend: ScreenGuideAXBackend> {
         Logger.screenGuide.notice("Act step: \(step.operation.logName, privacy: .public), AX \(error.rawValue, privacy: .public)")
         guard Self.mayHaveHappened(error) else {
             // Only for the first step of a look: after another one, the window is no longer what it was.
-            guard step.operation == .press, observed.deed == .none, Self.isUnsupported(error) else { return .performed(.failed) }
+            guard observed.deed == .none, Self.isUnsupported(error) else {
+                // After a new look, the wheel may do it.
+                return step.operation.isScrolling && Self.isUnsupported(error) ? .stale : .performed(.failed)
+            }
+            if step.operation.isScrolling { return await scrollInstead(run: run, step: step, facts: facts, entry: entry, observed: observed) }
+            guard step.operation == .press else { return .performed(.failed) }
             return await clickInstead(run: run, step: step, facts: facts, entry: entry, observed: observed)
         }
         let checkTime = screenGuideStopwatch(clock)
@@ -168,6 +190,7 @@ actor ScreenGuideActEngine<Backend: ScreenGuideAXBackend> {
         case .press: backend.perform(kAXPressAction, on: node)
         case .choose: backend.perform(facts.canPress ? kAXPressAction : kAXPickAction, on: node)
         case .focus: backend.focus(node)
+        case .submit: backend.perform(kAXConfirmAction, on: node)
         case let .replaceText(text): backend.set(kAXValueAttribute, to: text, of: node)
         case let .insertText(text): backend.set(kAXSelectedTextAttribute, to: text, of: node)
         // Named by the control itself; the SDK has no constants for these.
@@ -235,9 +258,11 @@ extension ScreenGuideOperation {
         case .press: "press"
         case .choose: "choose"
         case .focus: "focus"
+        case .submit: "submit"
         case .replaceText: "replace"
         case .insertText: "insert"
-        case .reveal, .page: "scroll"
+        case .reveal: "reveal"
+        case .page: "page"
         case .openApp: "open app"
         case .quitApp: "quit app"
         case .click: "click"

@@ -79,7 +79,7 @@ struct ScreenGuideLocalizationTests {
         let text = value(try strings("Localizable")["Screen Guide Consent Message %@"], "en")
         for part in ["switches", "names of its controls", "menu commands", "contents of its text fields",
             "earlier questions and answers", "after each step", "whichever app is in front", "password manager",
-            "name of the app in front", "the steps so far"] {
+            "name of the app in front", "the steps so far", "memories"] {
             #expect(text?.contains(part) == true)
         }
     }
@@ -138,12 +138,12 @@ struct ScreenGuideLocalizationTests {
             .done(""), .cannot(""), .stopped, .expired, .badStep, .unavailableStep, .noProgress, .stepLimit, .timeLimit,
             .modelTimedOut, .notAllowed, .windowUnavailable, .appUnavailable, .userTookOver,
         ]
-        let operations: [ScreenGuideOperation] = [.press, .choose, .focus, .replaceText(""), .insertText(""), .reveal, .page(up: true),
+        let operations: [ScreenGuideOperation] = [.press, .choose, .focus, .submit, .replaceText(""), .insertText(""), .reveal, .page(up: true),
             .openApp(""), .quitApp(""), .click(ScreenGuidePoint(x: 0, y: 0), count: 1), .click(ScreenGuidePoint(x: 0, y: 0), count: 2), .draw([]),
         ]
         let used = ends.map(\.messageKey) + operations.map(\.titleKey) + ScreenGuideActBlock.allCases.map(\.messageKey)
             + ScreenGuideHandOver.allCases.map(\.messageKey) + ScreenGuideActWarning.allCases.map(\.messageKey)
-            + ScreenGuideStepOutcome.allCases.map(\.messageKey)
+            + ScreenGuideStepOutcome.allCases.map(\.messageKey) + ScreenGuideMemory.Problem.allCases.map(\.messageKey)
         for key in used { #expect(ScreenGuideStrings.keys.contains(key), "Missing key: \(key)") }
     }
 

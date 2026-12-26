@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 
 struct RemoteSystemMonitorView: View {
+    @Environment(\.remotePageBottomInset) private var bottomInset
     enum Layout: Equatable { case list, waterfall(columns: Int) }
 
     @Bindable var store: StoreOf<RemoteSystemMonitorFeature>
@@ -32,7 +33,7 @@ struct RemoteSystemMonitorView: View {
 
     var body: some View {
         Group {
-            if store.layout?.orderedVisibleMetrics.isEmpty == true {
+            if store.layout != nil && store.displayedMetrics.isEmpty {
                 ContentUnavailableView {
                     Label("No System Monitor Widgets", systemImage: "rectangle.stack.badge.minus")
                 } description: {
@@ -48,7 +49,7 @@ struct RemoteSystemMonitorView: View {
                     ScrollView {
                         monitorCardsContainer(snapshot, containerSize: geometry.size)
                             .padding(20)
-                            .padding(.bottom, RemotePageTabBar.contentBottomInset)
+                            .padding(.bottom, bottomInset)
                     }
                 }
             } else if let message = store.availabilityMessage {
@@ -96,7 +97,7 @@ struct RemoteSystemMonitorView: View {
         _ snapshot: SystemMonitorSnapshot,
         containerSize: CGSize
     ) -> some View {
-        let cards = store.layout?.orderedVisibleMetrics ?? []
+        let cards = store.displayedMetrics
         switch Self.layout(
             for: idiom,
             containerSize: containerSize,
@@ -166,6 +167,8 @@ struct RemoteSystemMonitorView: View {
                 case .network:
                     metricHeader(metric)
                     networkCard(snapshot)
+                case .battery:
+                    RemoteSystemMonitorBatteryCard(battery: snapshot.battery?.value)
                 }
             }
         }
@@ -320,6 +323,7 @@ struct RemoteSystemMonitorView: View {
         case .memory: "memorychip"
         case .disk: "internaldrive"
         case .network: "network"
+        case .battery: "battery.100percent"
         }
     }
 

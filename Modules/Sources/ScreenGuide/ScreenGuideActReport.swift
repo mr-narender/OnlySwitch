@@ -3,7 +3,7 @@ import Foundation
 /// The app's own words about a run.
 public enum ScreenGuideActReport {
     public static func summary(_ end: ScreenGuideActEnd, records: [ScreenGuideActRecord]) -> String {
-        let count = records.count { ![.leftToUser, .notDone, .failed, .noSuchApp, .deniedApp, .notCanvas].contains($0.outcome) }
+        let count = records.count { ![.leftToUser, .notDone, .failed, .noSuchApp, .deniedApp, .notCanvas, .notMoved].contains($0.outcome) }
         return [
             ScreenGuideStrings.text(end.messageKey), end.modelText,
             String(format: ScreenGuideStrings.text("Screen Guide Act Steps %d"), count),
@@ -45,7 +45,7 @@ public enum ScreenGuideActReport {
     /// For VoiceOver, with everything that is on screen before Confirm.
     public static func announcement(for state: ScreenGuideActFeature.State) -> String? {
         func describe(_ step: ScreenGuideStep) -> String {
-            let typed = step.operation.text.map { $0.isEmpty ? ScreenGuideStrings.text("Screen Guide Act Empty Text") : ScreenGuideVisibleText.text($0) }
+            let typed = step.shownText.map { $0.isEmpty ? ScreenGuideStrings.text("Screen Guide Act Empty Text") : ScreenGuideVisibleText.text($0) }
             return [
                 ScreenGuideStrings.text(step.operation.titleKey) + ":",
                 target(of: step), step.facts.roleDescription, step.facts.link?.host() ?? "",
@@ -116,12 +116,8 @@ public extension ScreenGuideActBlock {
 public extension ScreenGuideHandOver {
     var messageKey: String {
         switch self {
-        case .deletes, .replacesText: "Screen Guide Act Yourself Deletes"
-        case .sends: "Screen Guide Act Yourself Sends"
-        case .signsOut, .closes: "Screen Guide Act Yourself Closes"
-        case .unnamed: "Screen Guide Act Yourself Unnamed"
+        case .deletes: "Screen Guide Act Yourself Deletes"
         case .opensMenu: "Screen Guide Act Yourself Menu"
-        case .opensApp, .risky: "Screen Guide Act Yourself Risky"
         }
     }
 }
@@ -133,8 +129,23 @@ public extension ScreenGuideActWarning {
         case .defaultButton: "Screen Guide Act Warning Default"
         case .unnamedField: "Screen Guide Act Warning Unnamed"
         case .mayRepeat: "Screen Guide Act Warning Repeat"
-        case .unnamedPoint: "Screen Guide Act Warning Unnamed Point"
+        case .unnamedPoint, .unnamed: "Screen Guide Act Warning Unnamed Point"
+        case .sends: "Screen Guide Act Warning Sends"
+        case .closes: "Screen Guide Act Warning Closes"
+        case .replacesText: "Screen Guide Act Warning Replaces"
+        case .changesWallpaper: "Screen Guide Act Warning Wallpaper"
+        case .risky: "Screen Guide Act Warning Risky"
         }
+    }
+}
+
+public extension ScreenGuideActRecord {
+    /// The app is said to have refused only what it was asked to do.
+    var messageKey: String {
+        guard outcome == .failed || outcome == .notCanvas, !step.operation.isScrolling else { return outcome.messageKey }
+        if step.isOnDisabled { return "Screen Guide Act Outcome Disabled" }
+        let isForPointer = step.operation.isPointer || step.facts.isDisabledItem
+        return isForPointer ? ScreenGuideStepOutcome.notDone.messageKey : outcome.messageKey
     }
 }
 
@@ -151,6 +162,7 @@ public extension ScreenGuideStepOutcome {
         case .failed, .notCanvas: "Screen Guide Act Outcome Failed"
         case .leftToUser: "Screen Guide Act Outcome User"
         case .notDone: "Screen Guide Act Outcome Not Done"
+        case .notMoved: "Screen Guide Act Outcome Not Moved"
         case .appOpened: "Screen Guide Act Outcome Opened"
         case .appQuit: "Screen Guide Act Outcome Quit"
         case .noSuchApp: "Screen Guide Act Outcome No App"
@@ -167,6 +179,7 @@ public extension ScreenGuideOperation {
         case .press: "Screen Guide Act Press"
         case .choose: "Screen Guide Act Choose"
         case .focus: "Screen Guide Act Focus"
+        case .submit: "Screen Guide Act Submit"
         case .replaceText: "Screen Guide Act Replace"
         case .insertText: "Screen Guide Act Insert"
         case .reveal, .page: "Screen Guide Act Scroll"

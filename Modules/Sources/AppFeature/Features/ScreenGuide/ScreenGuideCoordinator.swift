@@ -7,7 +7,9 @@ import SwiftUI
 /// Mirrors Screen Guide state onto the panel, the highlight and the pet. Holds no feature logic.
 @MainActor
 final class ScreenGuideCoordinator {
-    private let store: StoreOf<ScreenGuideFeature>
+    let store: StoreOf<ScreenGuideFeature>
+    /// The paired phone as a second microphone.
+    private(set) var remoteVoice: RemoteSkywalkVoiceController?
     private let panel = ScreenGuidePanel()
     private let overlay = ScreenGuideHighlightOverlay()
     private let escapeKey = ScreenGuideEscapeKey()
@@ -21,6 +23,7 @@ final class ScreenGuideCoordinator {
     private var announcedHeard: ScreenGuideInterjection.Heard?
     private var announcedTeachStage: ScreenGuideTeachFeature.Stage?
     private var announcedAppStage: ScreenGuideAppFeature.Stage?
+    private var announcedMemoryStage: ScreenGuideMemoryFeature.Stage?
 
     init(pet: @escaping @MainActor () -> DesktopPetController?) {
         self.pet = pet
@@ -34,6 +37,7 @@ final class ScreenGuideCoordinator {
             $0.screenGuideAct = .app
             $0.screenGuideTeach = .app
             $0.screenGuideApps = .app
+            $0.screenGuideMemory = .app
             $0.screenGuideAct.petPicture = { await pet()?.picture().flatMap(ScreenGuideCapturer.encode) }
         }
         panel.onCancel = { [weak self] in self?.store.send(.dismissTapped) }
@@ -54,6 +58,8 @@ final class ScreenGuideCoordinator {
         observe()
         observeFrontApp()
         observeInterruptions()
+        remoteVoice = makeRemoteVoice()
+        receiveRemoteVoice()
     }
 
     /// The shortcut also closes the bubble, because Escape reaches it only while the panel has the keyboard.
@@ -72,9 +78,11 @@ final class ScreenGuideCoordinator {
         SettingsWindow.shared.show()
     }
 
-    /// The front window is read at key-down, before the panel appears.
-    func talkKeyDown() {
-        store.send(.voice(.pressed(ScreenGuideWindows.currentContext())))
+    func talkKeyDown() { talk(from: .mac) }
+
+    /// The front window is read at the press, before the panel appears.
+    func talk(from source: ScreenGuideVoiceSource) {
+        store.send(.voice(.pressed(ScreenGuideWindows.currentContext(), from: source)))
         warmApps()
     }
 
@@ -107,10 +115,12 @@ final class ScreenGuideCoordinator {
 
     private func observe() {
         withObservationTracking {
-            _ = (store.context, store.phase, store.highlight, store.plan, store.act?.stage, store.teach?.stage, store.teach?.highlight, store.app?.stage,
-                 store.takesKeyboard, store.interjection?.isTyping)
+            _ = (store.context, store.phase, store.highlight, store.plan, store.act?.stage, store.teach?.stage, store.teach?.highlight, store.app?.stage, store.memory?.stage,
+                 store.isScrolling, store.takesKeyboard, store.interjection?.isTyping)
+            _ = store.remoteVoice
         } onChange: { [weak self] in
             Task { @MainActor in
+                self?.remoteVoice?.update()
                 self?.render()
                 self?.observe()
             }
@@ -152,6 +162,7 @@ final class ScreenGuideCoordinator {
             announcedActStage = nil
             announcedTeachStage = nil
             announcedAppStage = nil
+            announcedMemoryStage = nil
             isPointing = false
             updateRun()
             return
@@ -250,6 +261,10 @@ final class ScreenGuideCoordinator {
         announceRun()
         announceLesson()
         announceApp()
+        if announcedMemoryStage != store.memory?.stage {
+            announcedMemoryStage = store.memory?.stage
+            if let text = store.memory?.announcement { post(text) }
+        }
         guard announcedStage != store.plan?.stage else { return }
         announcedStage = store.plan?.stage
         guard let plan = store.plan, plan.stage == .finished else { return }
@@ -302,8 +317,8 @@ extension ScreenGuideFeature.State {
         takesKeyboard && (phase == .asking || phase.isListening || interjection?.isTyping == true)
     }
 
-    /// A step is clicking or drawing right now.
+    /// A step is clicking or drawing right now, or scrolling, which may take the wheel.
     var usesPointer: Bool {
-        if case let .performing(step) = act?.stage { step.operation.isPointer } else { false }
+        if case let .performing(step) = act?.stage { step.operation.isPointer || step.operation.isScrolling } else { phase == .thinking && isScrolling }
     }
 }

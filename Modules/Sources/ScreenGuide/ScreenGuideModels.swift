@@ -59,13 +59,19 @@ public struct ScreenGuideReply: Equatable, Sendable {
     public var app: ScreenGuideAppRequest?
     /// The app a run has to open first.
     public var startApp: String?
+    /// The model understood the question as one about the last run.
+    public var continues = false
+    /// The model understood the question as one about what is remembered.
+    public var memory: ScreenGuideMemoryRequest?
 }
 
 public struct ScreenGuideDestination: Equatable, Sendable {
     public var id: String
     public var displayName: String
+    /// The model runs on this Mac, so nothing leaves it.
+    public var isLocal: Bool
 
-    public init(id: String, displayName: String) { self.id = id; self.displayName = displayName }
+    public init(id: String, displayName: String, isLocal: Bool = false) { self.id = id; self.displayName = displayName; self.isLocal = isLocal }
 }
 
 public struct ScreenGuideModelChoice: Hashable, Sendable {

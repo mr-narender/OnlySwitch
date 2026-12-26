@@ -35,6 +35,7 @@ public extension UserDefaults {
         public static let screenGuideActWithoutConfirming = "screenGuideActWithoutConfirmingKey"
         /// Which model operates apps. Backed up like the selected model; consent is not, so it is asked for again.
         public static let screenGuideActModel = "screenGuideActModelKey"
+        public static let screenGuideMemory = "screenGuideMemoryKey"
         /// Destinations the user agreed to send screenshots to; deliberately not exported.
         public static let screenGuideConsent = "screenGuideConsentKey"
         //Evolution
@@ -60,6 +61,8 @@ public extension UserDefaults {
         public static let menuBarExpansionStyle = "menuBarExpansionStyleKey"
         // Local opt-in to icon capture. Never restore this from a settings backup.
         public static let showLiveMenuBarIcons = "showLiveMenuBarIconsKey"
+        /// Set when the app relaunches to pick up Screen Recording; read once at the next launch.
+        public static let enableLiveMenuBarIconsAfterRelaunch = "enableLiveMenuBarIconsAfterRelaunchKey"
         /// Local ordering of the second row, deliberately omitted from exported settings.
         public static let menuBarSecondRowOrder = "menuBarSecondRowOrderKey"
         public static let isMenubarCollapse = "isMenubarCollapseKey"
@@ -187,7 +190,7 @@ public extension UserDefaults {
             menubarIcon, appearanceColumnCount, showAds, hideTopNotch, showDesktopPet, desktopPetClickAction, desktopPetHungerEnabled,
             dockPreviewEnabled,
             screenGuideScope, screenGuideSpeaksReplies, screenGuideSwitchControl, screenGuideAppControl, screenGuideSpeechLocale,
-            screenGuideActModel,
+            screenGuideActModel, screenGuideMemory,
             evolutionIDs,
             WorkDuration, RestDuration, RestAlert, WorkAlert, AllowNotificationAlert, PTimerCycleCount,
             soundWaveEffectDisplay, volume, allowNotificationChangingStation, allowNotificationTrack, radioEnable,

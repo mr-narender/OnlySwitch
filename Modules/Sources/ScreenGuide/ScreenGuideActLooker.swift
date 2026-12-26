@@ -23,6 +23,7 @@ struct ScreenGuideActLooker: Sendable {
         /// The last step was taken before where the window looked the same.
         var isRepeating = false
         var eraser = ScreenGuideActEraser()
+        var earlier: ScreenGuideActEarlier?
     }
 
     /// How one request ended.
@@ -42,6 +43,7 @@ struct ScreenGuideActLooker: Sendable {
     let act: ScreenGuideActClient
     let model: ScreenGuideModelClient
     let preferences: ScreenGuidePreferencesClient
+    let memory: ScreenGuideMemoryClient
     let clock: any Clock<Duration>
 
     /// Ends by itself when the model falls silent. Cancelling it cancels the request.
@@ -80,7 +82,7 @@ struct ScreenGuideActLooker: Sendable {
             } == true
             let isUnchanged = !usedPointer && request.last?.observation.looksLike(observation) == true
             let unchanged = isUnchanged ? (request.last?.unchanged ?? 0) + 1 : 0
-            guard unchanged < 2 else { throw ScreenGuideActEnd.noProgress }
+            guard unchanged < ScreenGuideActBatch.maximumUnchanged(after: request.records) else { throw ScreenGuideActEnd.noProgress }
             var records = request.records
             if records.last?.step.generation == request.generation - 1 {
                 records = ScreenGuideActBatch.settled(records, unchanged: unchanged)
@@ -103,11 +105,14 @@ struct ScreenGuideActLooker: Sendable {
                     if mentionsPet { pet = await act.petPicture() }
                     timings.add(.stepCapture, captureTime())
                 }
+                // For each look, because the user may have changed or turned them off.
+                let memories = memory.isOn() ? await memory.load() : []
                 try Task.checkCancellation()
                 // Reading takes a moment, in which the setting, the model, its host or the consent may have changed.
                 // The choice is read once, so the model whose consent is checked is the one that is asked.
                 guard preferences.allowsAct(), let choice = preferences.actModel() ?? model.selected(),
-                      let destination = model.destinationOf(choice), preferences.hasConsent(destination.id)
+                      let destination = model.destinationOf(choice), preferences.hasConsent(destination.id),
+                      request.earlier.map({ $0.destinationID == destination.id }) ?? true
                 else { throw ScreenGuideActEnd.notAllowed }
                 silence.restart(at: elapsed())
                 let modelRequest = ScreenGuideModelRequest(
@@ -117,7 +122,9 @@ struct ScreenGuideActLooker: Sendable {
                     ),
                     prompt: ScreenGuideActPrompt.prompt(
                         messages: request.messages, appName: observation.hasApp ? request.context.appName : nil,
-                        records: records, observation: observation, hasPicture: sendsPicture, isRepeating: request.isRepeating, eraser: request.eraser
+                        records: records, observation: observation, hasPicture: sendsPicture, isRepeating: request.isRepeating, eraser: request.eraser,
+                        earlier: request.earlier,
+                        memories: ScreenGuideMemory.sent(memory.isOn() ? memories : [], with: request.messages.joined(separator: "\n"), to: destination)
                     ),
                     // A drawing needs room.
                     jpeg: jpeg, reference: pet, model: choice, effort: .low, maximumOutputTokens: 16384
@@ -238,7 +245,8 @@ struct ScreenGuideActLooker: Sendable {
                         do {
                             let pointed = try await act.pointerFacts(request.run, step)
                             decision = ScreenGuideActStepValidator.decide(
-                                step, isRisky: proposal.isRisky, pointed: pointed, targetPID: request.context.pid
+                                step, isRisky: proposal.isRisky, pointed: pointed, targetPID: request.context.pid,
+                                bundleID: observation.bundleID
                             )
                         } catch {
                             return .ended(.failed(error as? ScreenGuideActEnd ?? .windowUnavailable))

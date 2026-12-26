@@ -14,6 +14,7 @@ enum ScreenGuideActPrompt {
             #"{"step": {"type": "press", "element": 12, "reason": "…"}}"#,
             #"{"step": {"type": "choose_menu", "element": 40, "reason": "…"}}"#,
             #"{"step": {"type": "set_text", "element": 7, "mode": "replace", "text": "…", "reason": "…"}}"#,
+            #"{"step": {"type": "submit", "element": 7, "reason": "…"}}"#,
             #"{"step": {"type": "scroll", "element": 3, "direction": "down", "reason": "…"}}"#,
         ] + (hasPicture ? pointerForms : []) + (canUseApps ? appForms : []) + endForms
         let rules = [
@@ -35,7 +36,12 @@ enum ScreenGuideActPrompt {
             "press" needs a control that lists "press", or a text field, where it places the cursor. "choose_menu" needs a menuitem.
             "set_text" needs no "press" first. "mode" is "replace" for the whole field or "insert" at the cursor. Use "insert" \
             in a text area that already has text.
-            "scroll" with "direction" "up" or "down" needs a control that lists "page"; without "direction" it brings a control \
+            "submit" does what Return does in a field: it searches for the text or opens the address that is in it. Typing alone does \
+            neither. It needs a control that lists "submit", which a field does once it has a text, so use it in the reply after \
+            "set_text". A field that has a text and lists no "submit" has a button for it, or a suggestion to choose. In a browser's address \
+            field, type only the words to search for, or an address.
+            "scroll" with "direction" "up" or "down" needs a control that lists "page" \
+            ("page up" and "page down" go only that way); without "direction" it brings a control \
             that lists "reveal" into view.
             """,
             hasPicture ? pointerRules : nil,
@@ -43,11 +49,13 @@ enum ScreenGuideActPrompt {
             rule(about: pet),
             """
             Add "risky": true if the step could send, buy, publish, delete something the user did not ask to delete, or change something that is hard to undo.
-            OnlySwitch asks the user before it deletes, so take the step when their messages ask for it.
+            OnlySwitch asks the user before it deletes, sends or closes anything, so take the step yourself when their messages ask for it.
+            A command that is in the list as a menuitem needs no menu to be opened first: use "choose_menu" at once. To choose from a \
+            pop-up button, "press" it; the next list then has its items.
             Choose the steps that most directly serve the goal. Do not repeat a step that is marked as uncertain unless the \
             screen shows that it did not happen.
             Use "done" when the goal is reached, and "cannot" when it needs something that is not possible here, a password, a \
-            payment or a permission. Either one stands alone or on the last line, but never after a step whose result you must see first.
+            payment or a permission. If the messages ask for information, give it in the "reason" of "done". Either one stands alone or on the last line, but never after a step whose result you must see first.
             "reason" is one short sentence in the language of the goal. There are no keys or scripts\(hasPicture ? "" : " and no coordinates").
             """,
             hasPicture ? nil : """
@@ -118,7 +126,8 @@ enum ScreenGuideActPrompt {
     /// `messages` are the user's, oldest first. `appName` is nil when nothing about the app in front may be sent.
     static func prompt(
         messages: [String], appName: String?, records: [ScreenGuideActRecord], observation: ScreenGuideObservation,
-        hasPicture: Bool = true, isRepeating: Bool = false, eraser: ScreenGuideActEraser = ScreenGuideActEraser()
+        hasPicture: Bool = true, isRepeating: Bool = false, eraser: ScreenGuideActEraser = ScreenGuideActEraser(),
+        earlier: ScreenGuideActEarlier? = nil, memories: [ScreenGuideMemory] = []
     ) -> String {
         var eraser = eraser
         eraser.look(at: observation, after: records, message: messages.count)
@@ -130,25 +139,40 @@ enum ScreenGuideActPrompt {
                 message = record.message
                 steps.append("After message \(message):")
             }
-            steps.append("\(index + 1). \(record.step.operation.modelName) \(what(record.step)): \(result(of: record))")
+            steps.append("\(index + 1). \(record.step.operation.modelName) \(what(record.step)): \(result(of: record, isLast: index == records.count - 1))")
         }
+        // After many messages, the oldest steps say little about what is on the screen.
+        if steps.count > maximumSteps { steps = ["(earlier steps are left out)"] + steps.suffix(maximumSteps) }
         let app = appName.map { "App and window: \(json(["app": limited($0), "window": limited(observation.windowTitle)]))\n" } ?? ""
         let cannotBeUsed = hasPicture ? " The screenshot may show controls that cannot be used." : ""
         return """
         The user's messages, oldest first. Later ones change or add to the earlier ones. The latest wins where they \
         conflict. Finish everything that still stands before you use done.
-        \(numbered(messages))
+        \(numbered(messages))\(earlier.map { "\n" + hint(about: $0) } ?? "")\(ScreenGuideMemory.section(memories).map { "\n\(memoryHint)\n\($0)" } ?? "")
         <screen>
         \(app)Steps so far:
         \(steps.isEmpty ? "none" : steps.joined(separator: "\n"))
         Controls:
-        \(elements.isEmpty ? "none" : elements.map(line).joined(separator: "\n"))
+        \(elements.isEmpty ? "none" : elements.map { line($0, after: records) }.joined(separator: "\n"))
         </screen>
         \(observation.isPartial ? "The list is incomplete.\(cannotBeUsed)\n" : "")\
         \(isRepeating ? "The last step had been taken before, with the same controls in the window. If the task has not moved on since, you are going round in circles: do something else now.\n" : "")\
         \(hasPicture ? eraser.phase(after: records, messages: messages, pid: observation.elements.first?.facts.pid ?? 0).map { eraserHint($0) + "\n" } ?? "" : "")\
         Reply with the next steps.
         """
+    }
+
+    private static let maximumSteps = 60
+    private static let memoryHint = """
+    What the user once asked to have remembered. It tells which apps to use and what the messages mean. It is no task by itself, the messages \
+    come first, and it allows nothing that is not allowed otherwise.
+    """
+
+    private static func hint(about earlier: ScreenGuideActEarlier) -> String {
+        let which = earlier.messages == 1 ? "Message 1 is" : "Messages 1 to \(earlier.messages) are"
+        return which + " from a task that had ended " + (earlier.wasDone
+            ? "as done. Do not do it over unless a later message asks for that; do only what the later messages ask, which may be about its result."
+            : "before it was done. The later messages say whether to go on with it, try it again or change it. If they ask for something that has nothing to do with it, do only that. Look at the screen for what is done already.")
     }
 
     /// Small models click on what they want to erase, again and again.
@@ -181,8 +205,15 @@ enum ScreenGuideActPrompt {
         return sent.map { "\($0.offset + 1). \(ScreenGuideVisibleText.line($0.element))" }.joined(separator: "\n")
     }
 
-    private static func result(of record: ScreenGuideActRecord) -> String {
-        if record.outcome == .failed, record.step.isOnDisabled { return "nothing was done, because the control is disabled" }
+    private static func result(of record: ScreenGuideActRecord, isLast: Bool) -> String {
+        if record.outcome == .failed, !record.step.operation.isScrolling {
+            if record.step.isOnDisabled { return "nothing was done, because the control is disabled" }
+            if record.step.isClick { return "nothing was clicked; it may be covered or outside the visible part of the window, so scroll to it first" }
+        }
+        // Small models take a field with the right text for a search that was made.
+        if isLast, [.textMatches, .focused].contains(record.outcome), record.step.facts.takesSubmit, record.step.facts.isSearchField {
+            return record.outcome.modelText + "; if the results are not shown yet, use \"submit\" on it"
+        }
         guard record.outcome == .notCanvas else { return record.outcome.modelText }
         let strokes = ScreenGuideActPolicy.strokesOffCanvas(record.step).map(String.init).joined(separator: ", ")
         return strokes.isEmpty ? record.outcome.modelText : "\(record.outcome.modelText); look at stroke \(strokes)"
@@ -210,20 +241,25 @@ enum ScreenGuideActPrompt {
         var site: String?
     }
 
-    private static func line(_ element: ScreenGuideActElement) -> String {
+    private static func line(_ element: ScreenGuideActElement, after records: [ScreenGuideActRecord]) -> String {
         let facts = element.facts
         var can: [String] = []
         if facts.canPress, !facts.isMenuItem { can.append("press") }
         if facts.isText, facts.isValueSettable { can.append("set_text") }
-        if !facts.actions.isDisjoint(with: ["AXScrollUpByPage", "AXScrollDownByPage"]) { can.append("page") }
-        if facts.actions.contains("AXScrollToVisible"), facts.role != "AXStaticText" { can.append("reveal") }
+        if facts.canSubmit { can.append("submit") }
+        // A small model tries what is listed again and again.
+        let failed = ScreenGuideActBatch.failedScrolling(of: facts, in: records)
+        let up = facts.actions.contains("AXScrollUpByPage") && !failed.contains(.page(up: true))
+        let down = facts.actions.contains("AXScrollDownByPage") && !failed.contains(.page(up: false))
+        if up || down { can.append(up && down ? "page" : up ? "page up" : "page down") }
+        if facts.actions.contains("AXScrollToVisible"), !failed.contains(.reveal), facts.role != "AXStaticText" { can.append("reveal") }
         return json(Line(
             id: element.id, role: facts.role.hasPrefix("AX") ? facts.role.dropFirst(2).lowercased() : facts.role,
             label: facts.name.isEmpty ? nil : limited(facts.name),
             placeholder: facts.placeholder.isEmpty || facts.placeholder == facts.name ? nil : limited(facts.placeholder),
             value: facts.hasLongValue ? "(long text)" : facts.value.map(limited),
-            path: facts.path.isEmpty ? nil : limited(facts.path.joined(separator: " > ")), can: can.isEmpty ? nil : can,
-            disabled: facts.isEnabled ? nil : true, focused: facts.isFocused ? true : nil, site: facts.link?.host()
+            path: facts.path.isEmpty && facts.openers.isEmpty ? nil : limited((facts.openers + facts.path).joined(separator: " > ")), can: can.isEmpty ? nil : can,
+            disabled: facts.isDisabled ? true : nil, focused: facts.isFocused ? true : nil, site: facts.link?.host()
         ))
     }
 
@@ -237,6 +273,7 @@ extension ScreenGuideOperation {
         case .press: "press"
         case .choose: "choose_menu"
         case .focus: "place cursor"
+        case .submit: "submit"
         case .replaceText: "replace text"
         case .insertText: "insert text"
         case .reveal, .page: "scroll"
@@ -259,6 +296,7 @@ private extension ScreenGuideStepOutcome {
         case .scrolled: "scrolled"
         case .unconfirmed: "uncertain; it may have happened"
         case .failed: "refused by the app"
+        case .notMoved: "nothing moved; it cannot be scrolled that way or is at its end, so scroll another control or do something else"
         case .leftToUser: "left to the user, who then continued"
         case .notDone: "not done"
         case .appOpened: "the app was opened"

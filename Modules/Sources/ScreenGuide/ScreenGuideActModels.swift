@@ -25,10 +25,16 @@ public struct ScreenGuideElementFacts: Equatable, Sendable {
     public var actions: Set<String> = []
     /// Titled containers or menus around the control, outermost first.
     public var path: [String] = []
+    /// The names of the controls whose menu or popover it is in, outermost first. Empty names are unknown ones. The menus of
+    /// the menu bar are in `path`.
+    public var openers: [String] = []
+    /// Only looked up for a button that is named like the Share button.
+    public var isInToolbar = false
     /// What a dialog around the control says.
     public var dialogTexts: [String] = []
     public var link: URL?
-    /// A row, cell or item of a list, which a stroke would drag. Only looked up under a stroke.
+    /// A row, cell or item of a list, which a stroke would drag. Only looked up under a stroke, and for a picture, group or cell
+    /// that is marked as disabled. There it has to lie directly in the list or grid.
     public var isInCollection = false
     /// Global top-left coordinates. A closed menu's item has the frame of its menu bar title.
     public var frame: CGRect
@@ -40,6 +46,12 @@ public struct ScreenGuideElementFacts: Equatable, Sendable {
     public var isText: Bool { ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) }
     public var isMenuItem: Bool { role == "AXMenuItem" }
     public var canPress: Bool { actions.contains("AXPress") }
+    /// Photos marks every photo in its grid as disabled and offers to press it all the same. Such an item can be clicked.
+    /// Buttons, menu items, rows and fields that are marked as disabled are.
+    public var isDisabledItem: Bool { !isEnabled && isInCollection && canPress && Self.itemRoles.contains(role) }
+    /// Marked as disabled, and believed.
+    public var isDisabled: Bool { !isEnabled && !isDisabledItem }
+    public static let itemRoles: Set<String> = ["AXGroup", "AXImage", "AXCell"]
 }
 
 public struct ScreenGuideActElement: Equatable, Sendable {
@@ -84,6 +96,8 @@ public enum ScreenGuideOperation: Equatable, Sendable {
     case press
     case choose
     case focus
+    /// What Return does in a field of one line, such as searching for what is in it.
+    case submit
     case replaceText(String)
     case insertText(String)
     case reveal
@@ -97,7 +111,7 @@ public enum ScreenGuideOperation: Equatable, Sendable {
     case draw([[ScreenGuidePoint]])
 
     /// Changes nothing, so it needs neither a confirmation nor a preview.
-    var isScrolling: Bool {
+    public var isScrolling: Bool {
         switch self {
         case .reveal, .page: true
         default: false
@@ -132,14 +146,22 @@ public struct ScreenGuideStep: Equatable, Sendable {
     public var facts: ScreenGuideElementFacts
     /// For a pointer step, what Accessibility found at each place where the pointer goes down when the step was proposed.
     public var pointed: [ScreenGuideElementFacts?] = []
-    /// The user's own words ask for a deletion, so one may be confirmed instead of being left to them.
+    /// The user's own words ask for a deletion, so "Clear" and the like count as one.
     public var mayDelete = false
+    /// The serious warnings the user has seen and confirmed. The engine does nothing that has another one.
+    public var confirmed: Set<ScreenGuideActWarning> = []
 
     public init(
         generation: Int, index: Int = 0, elementID: Int, operation: ScreenGuideOperation, facts: ScreenGuideElementFacts
     ) {
         self.generation = generation; self.index = index; self.elementID = elementID; self.operation = operation; self.facts = facts
     }
+
+    /// Whether the user knew of everything serious that is known now.
+    public func hasConfirmed(_ warnings: [ScreenGuideActWarning]) -> Bool { warnings.allSatisfy { !$0.isSerious || confirmed.contains($0) } }
+
+    /// The text the user has to see before confirming: what is typed, or what a field is submitted with.
+    public var shownText: String? { operation == .submit ? facts.value : operation.text }
 
     func isSameRequest(as other: Self) -> Bool { operation == other.operation && facts == other.facts }
 }
@@ -152,6 +174,8 @@ public enum ScreenGuideStepOutcome: String, Equatable, Sendable, CaseIterable {
     case clicked, drawn
     /// Nothing was drawn, because a stroke would have begun or ended on something else than a canvas.
     case notCanvas
+    /// Scrolling was tried, and everything stayed where it was.
+    case notMoved
 }
 
 /// A step that was attempted or left to the user.
@@ -186,9 +210,12 @@ public enum ScreenGuideActBlock: String, Error, Equatable, Sendable, CaseIterabl
     case noAccess, leftApp, deniedApp, secureInput, otherProcess, disabled, password, payment, permission, notCanvas
 }
 
-/// Shown to the user to do by hand.
+/// Shown to the user to do by hand. The user decided that everything else is confirmed instead.
 public enum ScreenGuideHandOver: String, Equatable, Sendable, CaseIterable {
-    case deletes, sends, signsOut, closes, unnamed, opensMenu, replacesText, opensApp, risky
+    /// Gone for good.
+    case deletes
+    /// In a web browser, whose menus are never read, or when a menu that closed cannot be opened again.
+    case opensMenu
 }
 
 public enum ScreenGuideActWarning: String, Equatable, Sendable, CaseIterable {
@@ -197,6 +224,17 @@ public enum ScreenGuideActWarning: String, Equatable, Sendable, CaseIterable {
     case deletes
     /// Nothing with a name is at the place to click. Does not keep a step from running without asking.
     case unnamedPoint
+    case sends, closes, unnamed, replacesText, changesWallpaper
+    /// Everything else that needs the user's judgement, also in the model's opinion.
+    case risky
+
+    /// Such a step was once left to the user. It takes a clear yes, whatever the settings say.
+    public var isSerious: Bool {
+        switch self {
+        case .deletes, .sends, .closes, .unnamed, .replacesText, .changesWallpaper, .risky: true
+        case .defaultButton, .unnamedField, .mayRepeat, .unnamedPoint: false
+        }
+    }
 }
 
 public enum ScreenGuideActEnd: Error, Equatable, Sendable {

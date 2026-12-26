@@ -26,7 +26,7 @@ enum ScreenGuideActStepValidator {
             var facts = ScreenGuideElementFacts(pid: targetPID, role: "", frame: .zero)
             facts.labels = [name]
             let step = ScreenGuideStep(generation: generation, index: index, elementID: 0, operation: operation, facts: facts)
-            return proposal.isRisky ? .handOver(step, .risky) : .confirm(step, [])
+            return .confirm(step, doubted([], isRisky: proposal.isRisky))
         case let .click(point, count, label):
             var facts = ScreenGuideElementFacts(pid: targetPID, role: "", frame: .zero)
             facts.labels = label.isEmpty ? [] : [label]
@@ -39,7 +39,7 @@ enum ScreenGuideActStepValidator {
                 .draw(strokes), through: strokes.flatMap { $0 }, ScreenGuideElementFacts(pid: targetPID, role: "", frame: .zero),
                 inset: -10, in: observation, generation: generation, index: index, mayDelete: mayDelete
             )
-        case let .press(element), let .setText(element, _, _), let .chooseMenu(element), let .scroll(element, _): id = element
+        case let .press(element), let .submit(element), let .setText(element, _, _), let .chooseMenu(element), let .scroll(element, _): id = element
         }
         let found = observation.elements.filter { $0.id == id }
         guard found.count == 1, !ScreenGuideActPolicy.isWindowPart(found[0].facts) else { return .end(.badStep) }
@@ -54,8 +54,8 @@ enum ScreenGuideActStepValidator {
         case let .handOver(reason): return .handOver(step, reason)
         case let .allow(warnings):
             if operation.isScrolling { return .automatic(step) }
-            // A deletion the user asked for is confirmed, although the model calls it risky, too.
-            return proposal.isRisky && !warnings.contains(.deletes) ? .handOver(step, .risky) : .confirm(step, warnings)
+            if operation == .press, ScreenGuideActPolicy.leavesMenu(facts, bundleID: observation.bundleID) { return .handOver(step, .opensMenu) }
+            return .confirm(step, doubted(warnings, isRisky: proposal.isRisky))
         }
     }
 
@@ -84,6 +84,7 @@ enum ScreenGuideActStepValidator {
             if facts.isMenuItem { return nil }
             if facts.isText { return facts.isFocusSettable ? .focus : nil }
             return facts.canPress ? .press : nil
+        case .submit: return facts.canSubmit ? .submit : nil
         case .chooseMenu:
             return facts.isMenuItem && (facts.canPress || facts.actions.contains("AXPick")) ? .choose : nil
         case let .setText(_, text, inserts):

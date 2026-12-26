@@ -17,10 +17,10 @@ extension ScreenGuideActEngine {
     private enum Hit { case facts(ScreenGuideElementFacts?), silent }
 
     /// The app's panel needs a moment to let the mouse through.
-    private static var panelChecks: Int { 10 }
+    static var panelChecks: Int { 10 }
     /// With the check before it and the rest of the pointer after it, about a second.
     private static var afterRefusal: Duration { .milliseconds(500) }
-    private static var panelInterval: Duration { .milliseconds(20) }
+    static var panelInterval: Duration { .milliseconds(20) }
 
     // MARK: What is there
 
@@ -58,36 +58,23 @@ extension ScreenGuideActEngine {
         guard let control = control(around: node) else { return .silent }
         let walker = Walker(backend: backend, pid: observed.pid)
         let dialog = observed.known.values.first { !$0.dialog.isEmpty }?.dialog ?? []
+        let entry: Walker.Entry
+        if let known = observed.known[control] { entry = known } else {
+            guard let openers = walker.openers(around: control) else { return .silent }
+            entry = Walker.Entry(node: control, dialog: dialog, openers: openers)
+        }
         guard case var .found(facts, _) = walker.facts(
-            of: observed.known[control] ?? Walker.Entry(node: control, dialog: dialog), in: observed.root
+            of: entry, in: observed.root
         ) else { return .silent }
         if control != node, facts.name.isEmpty {
             guard case let .found(inner, _) = walker.facts(of: Walker.Entry(node: node), in: observed.root) else { return .silent }
             facts.labels = inner.labels
         }
         if case .draw = operation {
-            guard let isInCollection = isInCollection(node) else { return .silent }
+            guard let isInCollection = walker.isInCollection(node) else { return .silent }
             facts.isInCollection = isInCollection
         }
         return .facts(facts)
-    }
-
-    /// Whether a drag from there would move a file, a message or the like. Nil when the app does not answer.
-    private func isInCollection(_ node: Backend.Node) -> Bool? {
-        var current = node
-        for _ in 0..<16 {
-            guard case let .values(values) = backend.read([kAXRoleAttribute, kAXParentAttribute], of: current),
-                  case let .text(role) = values[kAXRoleAttribute] else { return nil }
-            if Self.collections.contains(role) { return true }
-            guard ![kAXWindowRole, kAXSheetRole, kAXApplicationRole].contains(role),
-                  case let .node(parent) = values[kAXParentAttribute] else { return false }
-            current = parent
-        }
-        return false
-    }
-
-    private static var collections: Set<String> {
-        [kAXRowRole, kAXCellRole, kAXColumnRole, kAXTableRole, kAXOutlineRole, kAXListRole, kAXBrowserRole, kAXGridRole, "AXCollection"]
     }
 
     /// The text or picture inside a button is not what a click there means. Nil when the app does not answer.
@@ -180,6 +167,30 @@ extension ScreenGuideActEngine {
         // What the press did can show late.
         try? await clock.sleep(for: Self.afterRefusal)
         guard !isOver(run) else { return .performed(.failed) }
+        let result = await click(run: run, step: step, facts: facts, entry: entry, observed: observed, onlyIfUnchanged: true)
+        // It was not clicked, but the change may come from the press.
+        return result == .stale ? .unanswered(.unconfirmed) : result
+    }
+
+    /// Clicks an item that its app marks as disabled, such as a photo in Photos, without pressing it first. The click passes
+    /// every check of a pointer step, and what lies under the pointer must be this very item.
+    func clickItem(
+        run: UUID, step: ScreenGuideStep, facts: ScreenGuideElementFacts, entry: Walker.Entry, observed: Observed
+    ) async -> ScreenGuideStepResult {
+        guard pointer != nil else { return .performed(.failed) }
+        let result = await click(run: run, step: step, facts: facts, entry: entry, observed: observed, onlyIfUnchanged: false)
+        guard result == .stale, !isOver(run) else { return result }
+        // Something else is there, for example a toolbar above the item. Looking again would find the same.
+        let center = CGPoint(x: facts.frame.midX, y: facts.frame.midY)
+        guard case let .facts(there) = hit(center, in: observed, for: .press), !Self.isSame(facts, there, for: .press) else { return .stale }
+        return .performed(.failed)
+    }
+
+    /// Clicks the middle of a control.
+    private func click(
+        run: UUID, step: ScreenGuideStep, facts: ScreenGuideElementFacts, entry: Walker.Entry, observed: Observed, onlyIfUnchanged: Bool
+    ) async -> ScreenGuideStepResult {
+        let walker = Walker(backend: backend, pid: observed.pid)
         let window = observed.root.screenWindow.frame
         guard window.width > 0, window.height > 0, !facts.frame.isEmpty,
               gesture == nil, self.observed?.run == run, self.observed?.generation == step.generation else { return .performed(.failed) }
@@ -191,15 +202,13 @@ extension ScreenGuideActEngine {
         click.operation = .click(center, count: 1)
         click.pointed = [facts]
         gesture = run
-        let result = await use(run: run, step: click, observed: observed, onlyIfUnchanged: true)
+        let result = await use(run: run, step: click, observed: observed, onlyIfUnchanged: onlyIfUnchanged)
         endGesture()
         Logger.screenGuide.notice("Act step: click instead, \(result.logName, privacy: .public)")
         switch result {
         case .performed(.clicked):
             let seen = await check(.press, answered: true, entry: entry, before: facts, root: observed.root, walker: walker, run: run)
             return .performed([.gone, .windowChanged].contains(seen) ? seen : .clicked)
-        // It was not clicked, but the change may come from the press.
-        case .stale: return .unanswered(.unconfirmed)
         default: return result
         }
     }
@@ -265,7 +274,7 @@ extension ScreenGuideActEngine {
     }
 
     /// Nil when the gesture may go on. What was begun and not completed counts as uncertain.
-    private static func end(_ result: ScreenGuidePointerResult, _ hand: ScreenGuidePointer.Hand) -> ScreenGuideStepResult? {
+    static func end(_ result: ScreenGuidePointerResult, _ hand: ScreenGuidePointer.Hand) -> ScreenGuideStepResult? {
         switch result {
         case .finished: nil
         case .userMoved: .userTookOver
@@ -294,9 +303,12 @@ extension ScreenGuideActEngine {
         for (index, place) in places.enumerated() {
             guard !isOver(run) else { return .skipped }
             guard case let .facts(facts) = hit(place, in: observed, for: step.operation) else { return .stale }
-            if let shown, !Self.isSame(shown[index], facts, for: step.operation) { return .stale }
+            if let shown, !Self.isSame(shown[index], facts, for: step.operation) {
+                // A click on Confirm closed the menu, and looking again would only repeat that.
+                return shown[index]?.openers.isEmpty == false && facts?.openers.isEmpty != false ? .handOver(.opensMenu) : .stale
+            }
             switch ScreenGuideActPolicy.pointerVerdict(for: step, on: facts, targetPID: observed.pid) {
-            case .allow: break
+            case let .allow(warnings): guard step.hasConfirmed(warnings) else { return .stale }
             case let .handOver(reason): return .handOver(reason)
             case let .block(block): return .refused(block)
             }
@@ -326,7 +338,7 @@ extension ScreenGuideActEngine {
         }
     }
 
-    private func endGesture() {
+    func endGesture() {
         gesture = nil
         let waiting = gestureWaiters
         gestureWaiters = []
@@ -334,7 +346,7 @@ extension ScreenGuideActEngine {
     }
 }
 
-private extension ScreenGuideStepResult {
+extension ScreenGuideStepResult {
     /// Fixed words only.
     var logName: String {
         switch self {
