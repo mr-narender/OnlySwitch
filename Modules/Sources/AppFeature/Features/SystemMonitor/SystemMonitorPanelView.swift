@@ -3,22 +3,37 @@ import SwiftUI
 import SystemMonitor
 import Utilities
 
+/// The panel with its own monitor, which samples only while the panel is on screen.
 struct SystemMonitorPanelContainer: View {
     @State private var store: StoreOf<SystemMonitorReducer>
+    @State private var isWindowVisible = false
 
     init() {
-        _store = State(initialValue: Store(initialState: SystemMonitorReducer.State()) {
+        self.init(store: Store(initialState: SystemMonitorReducer.State()) {
             SystemMonitorReducer()
         } withDependencies: {
             $0.systemMonitor = MacSystemMonitorCollector.liveClient()
         })
     }
 
+    init(store: StoreOf<SystemMonitorReducer>) {
+        _store = State(initialValue: store)
+    }
+
     var body: some View {
         SystemMonitorPanelView(store: store)
+            .background(WindowVisibilityReader { isWindowVisible = $0 }.accessibilityHidden(true))
+            // A closed popover keeps its views mounted, so onDisappear is not enough.
+            .onChange(of: isWindowVisible) { _, isVisible in
+                store.send(.visibilityChanged(isVisible))
+            }
+            .onDisappear {
+                store.send(.visibilityChanged(false))
+            }
     }
 }
 
+/// Only shows the monitor. The owner of the store starts and stops sampling.
 struct SystemMonitorPanelView: View {
     let store: StoreOf<SystemMonitorReducer>
     @State private var preferences = Preferences.shared.systemMonitorPreferences
@@ -52,12 +67,6 @@ struct SystemMonitorPanelView: View {
             }
         }
         .padding(15)
-        .onAppear {
-            store.send(.visibilityChanged(true))
-        }
-        .onDisappear {
-            store.send(.visibilityChanged(false))
-        }
         .onReceive(NotificationCenter.default.publisher(for: .systemMonitorPreferencesChanged)) { notification in
             guard let updated = notification.object as? SystemMonitorPreferences else { return }
             preferences = updated

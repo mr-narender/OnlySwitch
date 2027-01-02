@@ -12,9 +12,9 @@
 
 [English](README.md) · **Deutsch** · [简体中文](README.zh-CN.md)
 
-**Mehr Platz in der Menüleiste – mit einer App für deine Schalter.**
+**Ein Symbol in der Menüleiste für deine wichtigsten Mac-Tools.**
 
-OnlySwitch bündelt alltägliche macOS-Funktionen in einer anpassbaren Menüleisten-App: Schreibtischsymbole ausblenden, das Erscheinungsbild ändern, den Mac wach halten oder die Displayaussparung verbergen. Du kannst Schalter und Kurzbefehle hinzufügen, entfernen und neu anordnen, Tastenkürzel zuweisen oder Bedienelemente als Widgets auf dem Schreibtisch platzieren.
+OnlySwitch ist ein anpassbarer Werkzeugkasten für deinen Mac. Schon mit wenigen Schaltern kannst du Schreibtischsymbole ausblenden oder deinen Mac wach halten. Bei Bedarf fügst du Tabs hinzu, um die Lautstärke für jede App einzeln zu regeln und die Systemleistung im Blick zu behalten. Du kannst auch direkt in OnlySwitch Kurzbefehle ausführen und wiederkehrende Aufgaben planen.
 
 <p align="center">
   <img alt="Bedienelemente in OnlySwitch" src="doc/images/onlyswitch-controls.png" width="55%" />
@@ -468,6 +468,10 @@ Außerdem vielen Dank an:
 - @Ryderwe für Authenticator.
 - @lou1s19 für Claude-Modelle in Only Agent, den Lautstärkemixer und die Dimmung externer Monitore.
 - @oecer für die Sicherung der Einstellungen.
+- @jperla für die Unterstützung von TrustedRouter.
+- @al-global-tech für die Unterstützung von MartLLM.
+- @Lookoff-AIMLAPI und @afzalsag für die Unterstützung der AI/ML API.
+- @y-u-s-u-f für die Korrektur der Statusanzeige des Stromsparmodus auf Macs mit Hochleistungsmodus.
 
 ## Danksagungen
 

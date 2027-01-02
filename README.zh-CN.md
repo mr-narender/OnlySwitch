@@ -12,9 +12,9 @@
 
 [English](README.md) · [Deutsch](README.de.md) · **简体中文**
 
-**一个多合一开关，让 Mac 菜单栏更清爽。**
+**一个菜单栏图标，汇集你常用的 Mac 工具。**
 
-OnlySwitch 将隐藏桌面图标、切换外观、防止 Mac 睡眠和隐藏刘海等常用 macOS 控件集中在一款可自定义的菜单栏应用中。你可以添加、移除或调整开关和快捷指令的顺序，为它们设置键盘快捷键，也可以通过小组件将控件放到桌面上。
+OnlySwitch 是一款可自定义的 Mac 工具箱。你可以只保留几个常用开关，用来隐藏桌面图标或防止 Mac 睡眠，也可以添加标签页，单独调节各个应用的音量、监控系统性能。你还可以直接在 OnlySwitch 中运行快捷指令，为重复性任务设置执行时间。
 
 <p align="center">
   <img alt="OnlySwitch 控件" src="doc/images/onlyswitch-controls.png" width="55%" />
@@ -468,6 +468,10 @@ OnlySwitch 通过 `classOfDevice` 的值 `2360344` 识别 AirPods Pro。其他�
 - @Ryderwe 贡献了身份验证器。
 - @lou1s19 贡献了 Only Agent 对 Claude 模型的支持、音量混合器和外接显示器调暗功能。
 - @oecer 贡献了设置备份功能。
+- @jperla 贡献了 TrustedRouter 支持。
+- @al-global-tech 贡献了 MartLLM 支持。
+- @Lookoff-AIMLAPI 和 @afzalsag 贡献了 AI/ML API 支持。
+- @y-u-s-u-f 修复了支持高功率模式的 Mac 上低电量模式的状态显示。
 
 ## 致谢
 
